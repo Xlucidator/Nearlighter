@@ -316,7 +316,6 @@ reference 和 preview 写入各自指定路径，构建与渲染日志写入 out
 
 ## 路径采样策略
 
-评估配置的 `render.sampling` 可选 `scattering`、`mixture`、`light`、`mis`，省略时为 `mixture`。
-该选择会写入运行元数据，并通过 CLI `--sampling` 传给统一积分器。
-参考图脚本也接受 `--sampling`；含介质场景只能选择 scattering 或 mixture。
-历史 reference 不会自动更新，粗糙金属模型升级造成的差异需要单独解释。
+评估配置的 `render.sampling` 和 reference 脚本的 `--sampling` 接受相同的预设。
+可选值为 `path-scattering`、`path-mixture`、`direct-nee`、`direct-mis`，默认使用 `path-mixture`。
+含介质的场景支持 `path-scattering` 和 `path-mixture`。[各预设的采样方式](../docs/path-integrator.md#采样预设)

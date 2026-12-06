@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from utils import (
+    DEFAULT_SAMPLING,
     display_project_path,
     EvaluationError,
     PFMImage,
@@ -61,7 +62,7 @@ def normalize_render(render: Dict[str, Any]) -> Dict[str, Any]:
             "samples_per_pixel": int(render["samples_per_pixel"]),
             "max_depth": int(render["max_depth"]),
             "seed": int(render["seed"]),
-            "sampling": str(render.get("sampling", "mixture")),
+            "sampling": render.get("sampling", DEFAULT_SAMPLING),
         }
     except (KeyError, TypeError, ValueError) as error:
         raise EvaluationError(f"Invalid render configuration: {error}") from error

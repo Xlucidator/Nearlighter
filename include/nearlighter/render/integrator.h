@@ -1,17 +1,23 @@
 #ifndef NEARLIGHTER_RENDER_INTEGRATOR_H
 #define NEARLIGHTER_RENDER_INTEGRATOR_H
 
+#include <nearlighter/material/scattering.h>
 #include <nearlighter/render/film.h>
 #include <nearlighter/render/render_settings.h>
+#include <nearlighter/sampling/sampleable_function.h>
 
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 
+class BSDF;
+class HitRecord;
 class RenderContext;
 class Ray;
 class Sampler;
 class Scene;
+class SurfacePDF;
 
 /** Row-level integration state. */
 struct RenderProgress {
@@ -74,9 +80,33 @@ public:
         RenderProgressCallback progress_callback) const override;
 
 private:
+    using DirectionResponse = SampleableFunction<Vec3f, Vec3f, Color, std::optional<ScatteringSample>>;
+    struct PreviousScatter;
+
+    // ========== Path Integration ==========
+
     FilmSample trace(const Ray& camera_ray, const RenderContext& context,
-                     Sampler& sampler, IntegratorCounters& counters,
-                     std::uint64_t& path_length) const;
+                     Sampler& sampler, IntegratorCounters& counters) const;
+
+    static void addContribution(FilmSample& sample, const Color& contribution,
+                                int scattering_events, IntegratorCounters& counters);
+
+
+    // ========== Sampling Estimators ==========
+
+    /** Local direct radiance from one explicit light sample. */
+    Color estimateDirect(const HitRecord& record, const BSDF& bsdf, float time,
+                         const RenderContext& context, Sampler& sampler,
+                         IntegratorCounters& counters) const;
+
+    /** Endpoint emission weight for a ray sampled by continuous reflection. */
+    float emissionWeight(const PreviousScatter& previous, const HitRecord* emitter,
+                         const Vec3f& direction, const RenderContext& context) const;
+
+    /** One continuation sample from the equal mixture of material and target proposals. */
+    static std::optional<ScatteringSample> sampleTargetMixture(
+        const HitRecord& record, const DirectionResponse& response,
+        const SurfacePDF& targets, Sampler& sampler);
 
     PathIntegratorOptions options_;
 };

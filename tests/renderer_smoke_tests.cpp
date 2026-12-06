@@ -10,6 +10,7 @@
 #include <nearlighter/scene/object/primitive.h>
 #include <nearlighter/scene/scene.h>
 #include <nearlighter/shape/sphere.h>
+#include <nearlighter/shape/triangle.h>
 
 #include <cmath>
 #include <cstdint>
@@ -142,7 +143,7 @@ void testPathIntegrator(nearlighter::test::Context& context) {
     const Scene scene = makePathScene();
     RenderSettings settings = scene.defaultRenderSettings();
 
-    settings.path.sampling = PathSamplingMode::MIS;
+    settings.path.sampling = PathSamplingMode::DirectMIS;
     settings.aovs = FilmAOV::All;
 
     const RenderResult first = Renderer(settings).render(scene);
@@ -190,19 +191,19 @@ void testPathIntegrator(nearlighter::test::Context& context) {
     context.expectTrue(direct_contribution_found,
                        "environment NEE should populate the direct AOV");
 
-    RenderSettings bsdf_only_settings = settings;
-    bsdf_only_settings.path.sampling = PathSamplingMode::ScatteringOnly;
-    const RenderResult bsdf_only =
-        Renderer(bsdf_only_settings).render(scene);
-    context.expectTrue(bsdf_only.stats.counters.shadow_rays == 0,
-                       "BSDF-only mode should disable next-event estimation");
+    RenderSettings path_scattering_settings = settings;
+    path_scattering_settings.path.sampling = PathSamplingMode::PathScattering;
+    const RenderResult path_scattering =
+        Renderer(path_scattering_settings).render(scene);
+    context.expectTrue(path_scattering.stats.counters.shadow_rays == 0,
+                       "path-scattering should disable next-event estimation");
 
-    RenderSettings light_only_settings = settings;
-    light_only_settings.path.sampling = PathSamplingMode::LightOnly;
-    const RenderResult light_only =
-        Renderer(light_only_settings).render(scene);
-    context.expectTrue(light_only.stats.counters.shadow_rays > 0,
-                       "light-only mode should retain next-event estimation");
+    RenderSettings direct_nee_settings = settings;
+    direct_nee_settings.path.sampling = PathSamplingMode::DirectNEE;
+    const RenderResult direct_nee =
+        Renderer(direct_nee_settings).render(scene);
+    context.expectTrue(direct_nee.stats.counters.shadow_rays > 0,
+                       "direct-nee should retain next-event estimation");
 
     RenderSettings roulette_settings = settings;
     roulette_settings.path.russian_roulette_start_depth = 1;
@@ -271,7 +272,7 @@ void testUnsupportedVolumeEmission(nearlighter::test::Context& context) {
     camera.look_at = Point3f(0, 0, -1);
     RenderSettings settings;
     settings.image_width = settings.image_height = settings.samples_per_pixel = 1;
-    settings.path.sampling = PathSamplingMode::ScatteringOnly;
+    settings.path.sampling = PathSamplingMode::PathScattering;
     const Scene scene("volume source", camera, settings, Color(),
                       LinearAggregate(std::make_shared<TestVolumeEvent>()));
     bool rejected = false;
@@ -280,6 +281,102 @@ void testUnsupportedVolumeEmission(nearlighter::test::Context& context) {
         rejected = std::string(error.what()).find("Volume emission") != std::string::npos;
     }
     context.expectTrue(rejected, "volume source needs a distance estimator, not surface emission addition");
+}
+
+void testShadowEndpoint(nearlighter::test::Context& context) {
+    Camera camera;
+    camera.position = Point3f(0, 0, 1);
+    camera.look_at = Point3f();
+    camera.vertical_fov = 0.005f;
+    RenderSettings settings;
+    settings.image_width = settings.image_height = 1;
+    settings.samples_per_pixel = 32;
+    settings.path = {1, 0, PathSamplingMode::DirectNEE};
+
+    // The small axial light makes the shadow direction's z component round to one.
+    constexpr float side = 1.0f / 1024.0f;
+    constexpr float height = 10.0f;
+    const Color white(1, 1, 1);
+    const auto diffuse = std::make_shared<Lambertian>(white);
+    LinearAggregate world;
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Quad>(Point3f(-1, -1, 0), Vec3f(2, 0, 0), Vec3f(0, 2, 0)), diffuse));
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Quad>(Point3f(-side / 2, side / 2, height), Vec3f(side, 0, 0), Vec3f(0, -side, 0)),
+        std::make_shared<Emissive>(white * (height * height / (side * side)))));
+    const Scene clear("visible endpoint", camera, settings, Color(), world);
+    const auto visible = Renderer(settings).render(clear);
+    context.expectVecNear(visible.image().at(0, 0), white / pi, 1e-5f,
+                          "a receiver sees the full radiance reflected from the axial light");
+
+    // Triangle::hit excludes its upper bound, so shortening the interval by one ULP loses this blocker.
+    const float z = std::nextafter(height, 0.0f);
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Triangle>(Point3f(-2, -2, z), Point3f(2, -2, z), Point3f(0, 2, z)), diffuse));
+    const Scene blocked("blocker just before endpoint", camera, settings, Color(), world);
+    const auto shadowed = Renderer(settings).render(blocked);
+    context.expectVecNear(shadowed.image().at(0, 0), Color(), 0.0f,
+                          "a real triangle one float before the light blocks every shadow sample");
+}
+
+void testTwoBounceMIS(nearlighter::test::Context& context) {
+    Camera camera;
+    camera.position = Point3f(1, 0, 1);
+    camera.look_at = Point3f(1, 0, 0);
+    camera.vertical_fov = 5;
+    RenderSettings settings;
+    settings.image_width = settings.image_height = 1;
+    settings.samples_per_pixel = 65536;
+    settings.path.max_depth = 2;
+    settings.seed = 91;
+    settings.aovs = FilmAOV::All;
+
+    // Near the corner each perpendicular plane covers half of the other's cosine-weighted hemisphere.
+    constexpr float extent = 8192;
+    const Color white(1, 1, 1);
+    LinearAggregate world;
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Quad>(Point3f(0, -extent, 0), Vec3f(extent, 0, 0), Vec3f(0, 2 * extent, 0)),
+        std::make_shared<Lambertian>(0.8f * white)));
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Quad>(Point3f(0, -extent, 0), Vec3f(0, 2 * extent, 0), Vec3f(0, 0, extent)),
+        std::make_shared<Lambertian>(0.6f * white)));
+    const Scene scene("two diffuse reflections under a uniform sky", camera, settings, white, world);
+
+    for (auto mode : {PathSamplingMode::PathScattering, PathSamplingMode::DirectMIS}) {
+        settings.path.sampling = mode;
+        const auto result = Renderer(settings).render(scene);
+        context.expectVecNear(result.film.direct().at(0, 0), 0.4f * white, 0.006f,
+                              "half of the first plane's hemisphere sees the sky");
+        context.expectVecNear(result.film.indirect().at(0, 0), 0.12f * white, 0.004f,
+                              "two-bounce light keeps the full first BSDF sample weight");
+    }
+}
+
+void testMovingEmitterCoverage(nearlighter::test::Context& context) {
+    Camera camera;
+    camera.position = Point3f(0, 0, 0.1f);
+    camera.look_at = Point3f();
+    camera.vertical_fov = 0.01f;
+    RenderSettings settings;
+    settings.image_width = settings.image_height = 1;
+    settings.samples_per_pixel = 32768;
+    settings.path = {1, 0, PathSamplingMode::DirectNEE};
+
+    const Color white(1, 1, 1);
+    LinearAggregate world;
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Quad>(Point3f(-1, -1, 0), Vec3f(2, 0, 0), Vec3f(0, 2, 0)),
+        std::make_shared<Lambertian>(white)));
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Sphere>(Point3f(-3, 0, 2), Point3f(3, 0, 2), 1),
+        std::make_shared<Emissive>(white)));
+    const Scene scene("moving emitter", camera, settings, Color(), world);
+
+    // The unit sphere gives 2 / (4 + x*x)^(3/2) at the origin as its center moves from x=-3 to x=3.
+    const Color expected = white / (2.0f * std::sqrt(13.0f));
+    context.expectVecNear(Renderer(settings).render(scene).image().at(0, 0), expected, 0.008f,
+                          "BSDF samples recover emission beyond the light proposal's time-zero cone");
 }
 
 void testEstimatorMeans(nearlighter::test::Context& context) {
@@ -304,8 +401,8 @@ void testEstimatorMeans(nearlighter::test::Context& context) {
             std::make_shared<Quad>(Point3f(-100, -100, -1), Vec3f(200, 0, 0), Vec3f(0, 200, 0)), material);
         const Scene scene("analytic surface", camera, settings, Color(1, 1, 1),
                           LinearAggregate(plane), {target});
-        for (auto mode : {PathSamplingMode::ScatteringOnly, PathSamplingMode::Mixture,
-                          PathSamplingMode::LightOnly, PathSamplingMode::MIS}) {
+        for (auto mode : {PathSamplingMode::PathScattering, PathSamplingMode::PathMixture,
+                          PathSamplingMode::DirectNEE, PathSamplingMode::DirectMIS}) {
             settings.path.sampling = mode;
             const auto result = Renderer(settings).render(scene);
             // Constant illumination integrates the diffuse and delta coefficients directly.
@@ -324,7 +421,7 @@ void testEstimatorMeans(nearlighter::test::Context& context) {
                           LinearAggregate(medium), {target});
         settings.path.max_depth = 32;
         Color scattering_mean;
-        for (auto mode : {PathSamplingMode::ScatteringOnly, PathSamplingMode::Mixture}) {
+        for (auto mode : {PathSamplingMode::PathScattering, PathSamplingMode::PathMixture}) {
             settings.path.sampling = mode;
             const auto result = Renderer(settings).render(scene);
             const Color beauty = result.image().at(0, 0);
@@ -339,11 +436,11 @@ void testEstimatorMeans(nearlighter::test::Context& context) {
                                                "absorbing sphere matches analytic Beer transmittance");
             if (albedo == 1) context.expectNear(beauty.x(), 1, 0.002f,
                                                "conservative medium in uniform illumination conserves energy");
-            if (mode == PathSamplingMode::ScatteringOnly) scattering_mean = beauty;
+            if (mode == PathSamplingMode::PathScattering) scattering_mean = beauty;
             else context.expectVecNear(beauty, scattering_mean, 0.015f,
                                        "volume mixture and phase-only estimates have matching means");
         }
-        for (auto mode : {PathSamplingMode::LightOnly, PathSamplingMode::MIS}) {
+        for (auto mode : {PathSamplingMode::DirectNEE, PathSamplingMode::DirectMIS}) {
             settings.path.sampling = mode;
             bool rejected = false;
             try { (void)Renderer(settings).render(scene); }
@@ -358,6 +455,9 @@ int main() {
     nearlighter::test::Context context;
     testRenderer(context);
     testPathIntegrator(context);
+    testShadowEndpoint(context);
+    testTwoBounceMIS(context);
+    testMovingEmitterCoverage(context);
     testEstimatorMeans(context);
     testUnsupportedVolumeEmission(context);
     return context.finish("renderer smoke tests");

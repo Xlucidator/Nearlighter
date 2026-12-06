@@ -83,12 +83,12 @@ cornell_smoke      final_scene      cornell_ball    cornell_bunny
 
 | 参数 | 策略 | 支持场景 |
 |---|---|---|
-| `scattering` | 按材质散射分布采样 | 表面与介质 |
-| `mixture`（默认） | 混合散射采样与场景配置的目标采样 | 表面与介质 |
-| `light` | 光源采样 | 纯表面 |
-| `mis` | 多重重要性采样 | 纯表面 |
+| `path-scattering` | 按材质散射分布延续路径 | 表面与介质 |
+| `path-mixture`（默认） | 混合材质散射与场景指定的目标方向 | 表面与介质 |
+| `direct-nee` | 显式采灯估计直接反射光，按 BSDF 延续路径 | 纯表面 |
+| `direct-mis` | 用 MIS 合并光源与 BSDF 对直接光的估计 | 纯表面 |
 
-`mixture` 未配置采样目标时使用散射采样。含介质场景请选择 `scattering` 或 `mixture`；当前不支持介质中的光源采样及 MIS。
+`path-mixture` 在场景没有指定目标时使用材质散射分布。
 
 ### C++ 库接入
 
@@ -169,6 +169,7 @@ Cornell Box
 - [单元测试说明](tests/README.md)
 - [VS Code CMake Preset 配置](docs/vscode-cmake.md)
 - [命中、材质、介质与渲染流程](docs/hit-material-medium.md)
+- [路径积分器](docs/path-integrator.md)
 - [材质与采样接口](docs/material-sampling.md)
 - [渲染实现笔记](docs/note.md)
 - [几何求交笔记](docs/hit-calculation.md)

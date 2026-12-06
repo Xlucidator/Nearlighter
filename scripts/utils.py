@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SAMPLING = "path-mixture"
+SAMPLING_PRESETS = ("path-scattering", "path-mixture", "direct-nee", "direct-mis")
 
 
 class EvaluationError(RuntimeError):
@@ -107,9 +109,10 @@ def validate_render_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
         raise EvaluationError("Render dimensions, SPP, and depth must be positive")
     if settings["seed"] < 0 or settings["seed"] > 0xFFFFFFFFFFFFFFFF:
         raise EvaluationError("Render seed must fit in uint64")
-    if settings.get("sampling", "mixture") not in {"scattering", "mixture", "light", "mis"}:
-        raise EvaluationError("Sampling must be scattering, mixture, light, or mis")
-    return settings
+    sampling = settings.get("sampling", DEFAULT_SAMPLING)
+    if sampling not in SAMPLING_PRESETS:
+        raise EvaluationError(f"Unknown sampling preset '{sampling}'. Choose from {', '.join(SAMPLING_PRESETS)}")
+    return {**settings, "sampling": sampling}
 
 
 # ==================================================
@@ -380,7 +383,7 @@ def render_command(
         "--seed",
         str(settings["seed"]),
         "--sampling",
-        str(settings.get("sampling", "mixture")),
+        str(settings.get("sampling", DEFAULT_SAMPLING)),
     ]
     if not show_progress:
         command.append("--no-progress")

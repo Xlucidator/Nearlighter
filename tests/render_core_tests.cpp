@@ -111,13 +111,29 @@ void testLightSampling(nearlighter::test::Context& context) {
                            "sampled area light should lie above the reference");
         context.expectVecNear(sample->radiance, radiance, kTolerance,
                               "front-facing area light should emit its radiance");
-        context.expectTrue(sample->pdf > 0.0f && sample->distance > 0.0f,
-                           "finite light sample should provide density and distance");
+        context.expectTrue(sample->pdf > 0.0f && sample->endpoint_t > 0.0f,
+                           "finite light sample should provide density and a positive ray endpoint");
         context.expectNear(
             lights.PMF(*selected->light) * selected->light->PDFLi(interaction, sample->incoming),
             sample->pdf, kTolerance,
             "area-light PDF query should match its one-light sampling strategy");
     }
+
+    // The shadow ray must recover the same endpoint even after nonuniform placement.
+    const auto placed = std::make_shared<Primitive>(emitter->transformed(
+        Transform::translate(Vec3f(13, 7, 5)) * Transform::scale(Vec3f(2, 1, 3))));
+    const Scene placed_scene("placed light", Camera(), RenderSettings(), Color(), LinearAggregate(placed));
+    const Light& placed_light = *placed_scene.lights().front();
+    bool endpoints_match = true;
+    for (int i = 0; i < 256; ++i) {
+        const auto incident = placed_light.sampleLi(interaction, 0.5f, sampler);
+        if (!incident) { endpoints_match = false; break; }
+        const Ray shadow = interaction.spawnRay(incident->incoming, 0.5f);
+        HitRecord endpoint;
+        endpoints_match &= placed_scene.world().hit(shadow, Interval(0, infinity), endpoint, sampler) &&
+                           endpoint.t() == incident->endpoint_t;
+    }
+    context.expectTrue(endpoints_match, "each sampled endpoint must equal the world hit on the same shadow ray");
 
     MediumRecord volume;
     volume.point = Point3f();
@@ -135,7 +151,7 @@ void testLightSampling(nearlighter::test::Context& context) {
                        "escape evaluation and light selection must share one environment");
     const auto environment_sample = sky.environment()->sampleLi(interaction, 0.0f, sampler);
     context.expectTrue(environment_sample.has_value() &&
-                           std::isinf(environment_sample->distance),
+                           std::isinf(environment_sample->endpoint_t),
                        "non-black environment should become an infinite light");
     if (environment_sample) {
         context.expectVecNear(environment_sample->radiance,

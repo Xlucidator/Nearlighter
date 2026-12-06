@@ -88,7 +88,7 @@ public:
      * Surface-to-Light Lookup
      *
      * @param primitive Surface returned by a hit in world().
-     * @return The AreaLight used for MIS, or null if none was built.
+     * @return The AreaLight for this placement, or null if none was built.
      */
     const AreaLight* findAreaLights(const Primitive& primitive) const;
     /** @} */

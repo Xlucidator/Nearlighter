@@ -31,7 +31,7 @@ struct CliOptions {
     std::optional<int> samples_per_pixel;
     std::optional<int> max_depth;
     std::optional<std::uint64_t> seed;
-    PathSamplingMode sampling = PathSamplingMode::Mixture;
+    PathSamplingMode sampling = PathSamplingMode::PathMixture;
     int russian_roulette_start_depth = 0;
 
     // Output and reporting behavior.
@@ -96,8 +96,8 @@ CliOptions parseCommandLine(int argc, char* argv[]) {
         .help("override the deterministic render seed")
         .scan<'u', std::uint64_t>();
     program.add_argument("--sampling")
-        .help("select scattering, mixture, light, or mis path sampling")
-        .default_value(std::string("mixture"));
+        .help("select path-scattering, path-mixture, direct-nee, or direct-mis")
+        .default_value(std::string("path-mixture"));
     program.add_argument("--rr-start-depth")
         .help("enable Russian roulette at this scattering depth; zero disables it")
         .default_value(0)
@@ -126,11 +126,17 @@ CliOptions parseCommandLine(int argc, char* argv[]) {
     options.max_depth = program.present<int>("--max-depth");
     options.seed = program.present<std::uint64_t>("--seed");
     const std::string sampling = program.get<std::string>("--sampling");
-    if (sampling == "scattering") options.sampling = PathSamplingMode::ScatteringOnly;
-    else if (sampling == "mixture") options.sampling = PathSamplingMode::Mixture;
-    else if (sampling == "light") options.sampling = PathSamplingMode::LightOnly;
-    else if (sampling == "mis") options.sampling = PathSamplingMode::MIS;
-    else throw std::invalid_argument("--sampling must be scattering, mixture, light, or mis");
+    if (sampling == "path-scattering") {
+        options.sampling = PathSamplingMode::PathScattering;
+    } else if (sampling == "path-mixture") {
+        options.sampling = PathSamplingMode::PathMixture;
+    } else if (sampling == "direct-nee") {
+        options.sampling = PathSamplingMode::DirectNEE;
+    } else if (sampling == "direct-mis") {
+        options.sampling = PathSamplingMode::DirectMIS;
+    } else {
+        throw std::invalid_argument("--sampling must be path-scattering, path-mixture, direct-nee, or direct-mis");
+    }
     options.russian_roulette_start_depth =
         program.get<int>("--rr-start-depth");
     options.show_progress = !program.get<bool>("--no-progress");

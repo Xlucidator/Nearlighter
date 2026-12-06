@@ -8,6 +8,8 @@ import sys
 from typing import Any, Dict
 
 from utils import (
+    DEFAULT_SAMPLING,
+    SAMPLING_PRESETS,
     display_project_path,
     EvaluationError,
     prepare_build,
@@ -52,8 +54,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--spp", dest="samples_per_pixel", required=True, type=int)
     parser.add_argument("--max-depth", required=True, type=int)
     parser.add_argument("--seed", required=True, type=int)
-    parser.add_argument("--sampling", choices=("scattering", "mixture", "light", "mis"),
-                        default="mixture", help="path sampling strategy")
+    parser.add_argument("--sampling", choices=SAMPLING_PRESETS,
+                        default=DEFAULT_SAMPLING, help="path sampling preset")
     parser.add_argument(
         "--build-directory",
         default="build/release",

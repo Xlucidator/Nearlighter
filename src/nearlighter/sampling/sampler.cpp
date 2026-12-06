@@ -9,11 +9,7 @@ namespace {
 constexpr std::uint64_t kPcgMultiplier = 6364136223846793005ULL;
 constexpr float kFloatScale = 1.0f / 16777216.0f;  // 2^-24
 
-/**
- * 64-Bit Avalanche Mixing
- *
- * Spreads nearby input values across the output bits before combining identifiers.
- */
+/** Mixes bits to reduce regular patterns between nearby pixel and sample identifiers. */
 std::uint64_t mixBits(std::uint64_t value) {
     value += 0x9e3779b97f4a7c15ULL;
     value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
@@ -135,8 +131,10 @@ Vec3f Sampler::nextInUnitDisk() {
 
 /**
  * @par Implementation
- * Repeated avalanche mixing separates each logical path identifier.
- * Packing both pixel coordinates before the second mix preserves all 32 bits of each.
+ * Combine path identifiers in separate mixing steps:
+ * 1. Mix the image's render seed.
+ * 2. Pack x into the upper 32 bits and y into the lower 32 bits, then mix in this pixel.
+ * 3. Mix in the sample index to vary the sequence between samples of the same pixel.
  */
 std::uint64_t derivePathSeed(std::uint64_t render_seed,
                              std::uint32_t pixel_x,

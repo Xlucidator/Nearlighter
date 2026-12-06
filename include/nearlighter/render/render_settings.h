@@ -6,14 +6,20 @@
 #include <cstdint>
 
 /** Direction Sampling and Direct-Illumination Strategy */
-enum class PathSamplingMode { ScatteringOnly, Mixture, LightOnly, MIS };
+enum class PathSamplingMode {
+    PathScattering, PathMixture, DirectNEE, DirectMIS
+};
 
 /** Path Algorithm Settings Shared by Scene Defaults and Render Jobs */
 struct PathIntegratorOptions {
     int max_depth = 8;
     // Zero disables roulette; positive values count completed scattering events.
     int russian_roulette_start_depth = 0;
-    PathSamplingMode sampling = PathSamplingMode::Mixture;
+    PathSamplingMode sampling = PathSamplingMode::PathMixture;
+
+    bool usesNEE() const {
+        return sampling == PathSamplingMode::DirectNEE || sampling == PathSamplingMode::DirectMIS;
+    }
 };
 
 /** Render Job Configuration */

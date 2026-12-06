@@ -225,8 +225,8 @@ void testNestedRender(nearlighter::test::Context& test) {
     const Scene expanded("expanded", camera, settings, Color(), explicit_world);
     const auto* world = &instanced.world();
     const auto* light = instanced.lights().front().get();
-    for (auto mode : {PathSamplingMode::ScatteringOnly, PathSamplingMode::LightOnly,
-                      PathSamplingMode::MIS}) {
+    for (auto mode : {PathSamplingMode::PathScattering, PathSamplingMode::DirectNEE,
+                      PathSamplingMode::DirectMIS}) {
 
         settings.path.sampling = mode;
         const auto actual = Renderer(settings).render(instanced);
@@ -313,7 +313,7 @@ void testUnsampleableEmitter(nearlighter::test::Context& test) {
     test.expectTrue(surfaceCount(scene.world()) == 2,
                     "unsampleable emitters must remain owned by the visibility world");
     bool rejected = false;
-    try { PathIntegrator::validateScene(scene, PathIntegratorOptions{8, 0, PathSamplingMode::MIS}); }
+    try { PathIntegrator::validateScene(scene, PathIntegratorOptions{8, 0, PathSamplingMode::DirectMIS}); }
     catch (const std::invalid_argument&) { rejected = true; }
     test.expectTrue(rejected, "path validation must reject an unsampleable nested emitter");
 }
@@ -341,7 +341,7 @@ void testOpaqueContent(nearlighter::test::Context& test) {
     test.expectFalse(scene.inspectionComplete(),
                      "opaque content must not be certified as having no hidden lights");
     bool rejected = false;
-    try { PathIntegrator::validateScene(scene, PathIntegratorOptions{8, 0, PathSamplingMode::MIS}); }
+    try { PathIntegrator::validateScene(scene, PathIntegratorOptions{8, 0, PathSamplingMode::DirectMIS}); }
     catch (const std::invalid_argument&) { rejected = true; }
     test.expectTrue(rejected, "path validation must reject unknown content");
     Sampler sampler(0);

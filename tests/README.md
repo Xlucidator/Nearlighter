@@ -121,7 +121,8 @@ BSDF 偏差、自相交或漏光，无法由求交测试单独发现。
 - Film 对 beauty、emission、direct、indirect 的逐像素样本均值，精确样本
   计数和 Welford 无偏 beauty 方差；未启用的可选 AOV 不可访问。
 - 发光 Quad 由 Scene 创建 AreaLight；样本携带入射方向、辐射亮度、
-  距离与条件方向 PDF。LightSampler 单独返回选择 PMF，乘积与命中灯面的查询一致。
+  阴影线终点参数和条件方向 PDF。LightSampler 提供选灯 PMF。
+- 在非均匀缩放和平移后的 Quad 上抽 256 个方向，逐样本验证灯返回的 `endpoint_t` 等于世界求交的 `t`。
 - 非黑色背景形成均匀球面分布的 infinite-light strategy。
 - finite light 与 environment 同时存在时，两者的最终 PDF 均包含 `1 / 2`
   uniform light-selection PMF。
@@ -145,7 +146,7 @@ BSDF 偏差、自相交或漏光，无法由求交测试单独发现。
   引用发光源时扩展到实际放置。
 - 六个 Quad 构成的方块只有前面发光，分别从前后发射射线，确认材质和光源关联。
 - Homogeneous Primitive 的 Shape 只控制体积范围，不应被发现为面光源。
-- 同一组嵌套灯光与显式展开场景，在 ScatteringOnly、light-only、MIS 下逐像素对照；
+- 同一组嵌套灯光与显式展开场景，在 `path-scattering`、`direct-nee`、`direct-mis` 下逐像素对照；
   结果须非黑、无非法贡献。改变分辨率后复用同一 Scene，world 和灯光地址不变。
 - 移动 Scene 保持 world/Light 地址稳定；纯非发光实例保留原 Instance 和 BVH。
 - 发光源先通过 Instance 加入，再直接加入 world，验证两处放置都可见且分别关联到灯光。
@@ -258,10 +259,9 @@ PDF 使用独立网格积分，避免只以生成器验证自身。
 - 修改 seed 后采样结果发生变化。
 - `stats.counters.sample_count` 等于宽、高和实际 SPP 的乘积。
 - 行级进度回调按顺序覆盖每一行，并报告正确的图像尺寸和单调积分时间。
-- `path` 模式在受支持的 diffuse + constant-environment 场景中生成 NEE
-  shadow rays 和 BSDF continuation rays，并保持确定性。
-- `scattering` 不生成 shadow ray；`light_only` 和 `mis` 保留 NEE，从调度层
-  验证 NEE 与方向继续策略确实走独立分支。
+- `direct-mis` 在漫反射球和常量环境场景中同时发出阴影射线与主路径延续射线。
+- `path-scattering` 只发主路径射线，`direct-nee` 额外发阴影射线。
+- 正对小面积灯时，接收面的解析反射亮度为 $1/\pi$（测试精度内）。加上一片刚好在灯前一个浮点间距的三角形后，所有阴影样本都被挡住。
 - Path Film 满足 `beauty = emission + direct + indirect`，每像素样本数与
   SPP 相同；默认关闭 RR，显式启用后实际终止部分路径。
 
@@ -281,7 +281,9 @@ count；RR 变体把起始深度设为 1，以固定 seed 验证终止计数，�
 - 四种策略各使用 32768 固定样本，容差 0.015；同时检查 direct AOV，捕获 Mixture 离散 PMF 遗漏或重复 NEE。
 - 相机位于雾球中心时，纯吸收的解析亮度为 `exp(-0.7)`；反照率为 1 时均匀环境亮度保持 1。
 - 反照率 0.6 对照两种介质策略的均值，检查真实介质计数与 AOV 恒等式。
-- 含介质的 LightOnly / MIS 在相机采样前被拒绝。
+- 两面垂直漫反射板各覆盖半个余弦加权半球。两跳时，`path-scattering` 和 `direct-mis` 的 direct 应接近 0.4，indirect 应接近 0.12。后者能捕获误给全部后续散射乘上一点直接光 MIS 权重的错误。
+- 匀速移动的发光球离开初始采样锥后，`direct-nee` 须从 BSDF 样本补回显式采灯覆盖不到的方向。均值与沿运动轨迹积分的解析亮度对照。
+- 含介质的 `direct-nee` 和 `direct-mis` 在相机采样前被拒绝。
 
 ## `nearlighter.scene_loader`
 

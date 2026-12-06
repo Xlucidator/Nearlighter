@@ -67,7 +67,7 @@ MixturePDF 不拥有组件，两个被借用分布必须比它活得久。
 非零有限方向先按最大分量缩放再归一化，避免极大或极小长度导致浮点溢出、下溢或几何查询阈值变化。
 零向量和非有限方向的密度为零。
 
-积分器的 mixture 策略还需要处理镜面事件，所以直接选择散射响应或目标 PDF。
+积分器的 `path-mixture` 还需要处理镜面事件，所以直接选择散射响应或目标 PDF。
 它不使用普通 MixturePDF 反向识别组件，也不把完整散射样本压成一个方向。
 策略选择概率、连续混合密度及离散事件概率在积分器内集中计算。
 
@@ -91,7 +91,7 @@ Lambertian、GGX 和当前相函数采样的是连续方向。
 - 理想反射只有一个事件，概率为 1。
 - 理想玻璃按 Fresnel 概率选择反射或折射。
 - BSDF 选择多个分量时，样本概率还包含分量选择概率。
-- mixture 选择散射策略时，离散概率还包含外层策略选择概率。
+- `path-mixture` 启用两种提议时，离散概率还包含选择材质提议的概率。
 
 `ScatteringSample::pdf` 因而可能是连续密度，也可能是离散事件概率。
 `flags` 指明是否为镜面事件；不能用 `PDF(sample.incoming)` 覆盖镜面样本携带的概率。
@@ -243,5 +243,5 @@ BSDF、其他 BxDF 和 PhaseResponse 不重复保存无用 mode。
 3. `material/material.h`：统一命中输入与响应结果。
 4. `surface/lambertian` 与 `medium/phase_response`：两种简单响应。
 5. `surface/bsdf`：分量组合、坐标转换与分量概率。
-6. `render/path_integrator.cpp` 的 `sampleContinuation()`：策略选择与路径权重。
+6. `trace()` 使用样本的实际概率更新路径吞吐量，`sampleTargetMixture()` 计算材质与目标几何的混合密度。[主路径延续](path-integrator.md#主路径延续)
 7. `surface/dielectric`：TransportMode 的实际公式。

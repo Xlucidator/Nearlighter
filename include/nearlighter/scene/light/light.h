@@ -16,14 +16,14 @@ class Sampler;
  * - radiance travels toward the reference, opposite to incoming.
  * - radiance excludes occlusion by other scene objects.
  * - pdf is a solid-angle density conditioned on selecting this light.
- * - distance is measured from reference.spawnRay(incoming, time).origin().
- * - Infinite distance denotes environment illumination.
+ * - A finite endpoint_t is the positive hit parameter on reference.spawnRay(incoming, time).
+ * - The environment has endpoint_t = positive infinity.
  */
 struct LightSample {
     Color radiance;
     Vec3f incoming;
     float pdf = 0.0f;
-    float distance = 0.0f;
+    float endpoint_t = 0.0f;
 };
 
 /** Incident Radiance Sampling */

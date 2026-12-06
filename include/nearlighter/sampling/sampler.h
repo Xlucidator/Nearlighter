@@ -70,10 +70,13 @@ private:
 };
 
 /**
- * Path Seed Derivation
+ * Random Seed for One Camera-Path Sample
  *
- * Hashes the render seed, pixel coordinates, and sample index into one stream seed.
- * The result is independent of traversal order and thread assignment.
+ * - Pixel coordinates and the zero-based sample_index identify one camera sample.
+ * - render_seed changes the random sequences used for the image.
+ * - Equal inputs return the same seed, regardless of processing order or thread.
+ *
+ * Pass the result to Sampler before tracing the path; this function draws no samples.
  */
 std::uint64_t derivePathSeed(std::uint64_t render_seed,
                              std::uint32_t pixel_x,

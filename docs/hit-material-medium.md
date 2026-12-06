@@ -156,11 +156,11 @@ SceneLoader 解析 JSON，程序化构造直接提供相同的 core 对象。Sce
 
 共享的非发光子树保持共享。发光源经过多个 Instance 放置时，各放置获得独立 Primitive 身份，但共享 Shape 和 Material。AreaLight 指向最终 world 中的那个 Primitive，使光源采样和实际命中能对应。
 
-`lights_` 拥有光源对象；`primitive_to_arealights_` 是借用指针索引。`findAreaLights()` 在非 delta 路径命中发光面、需要 MIS 概率时使用，不创建第二份光源。
+`lights_` 拥有光源对象，`primitive_to_arealights_` 按实际放置的 Primitive 索引对应的 AreaLight。显式采灯的预设用 `findAreaLights()` 查询主路径所见发光面的方向密度。
 LightSampler 在 Renderer 中构造，借用该 Scene 的光源集合，只负责选灯与选择概率。
 Scene 不保存 LightSampler，也没有额外的 LightSet 包装。
 
-`sampling.targets` 是 Mixture 的方向提议集合，可以包含非发光表面。它与 Scene 自动发现的 lights 是两个用途，不应混同。没有目标时，Mixture 直接采用散射采样。
+`sampling.targets` 为 `path-mixture` 提供方向，可以包含普通反射面。场景自动发现的 lights 则供显式采灯使用。
 
 ## 6. Light 与统一积分器
 
@@ -168,26 +168,16 @@ Scene 不保存 LightSampler，也没有额外的 LightSet 包装。
 
 reference 接受统一 HitRecord，所以表面和介质都能使用同一个 Light 接口。AreaLight 的发光端仍是 SurfaceRecord；环境光不依赖 Primitive。本轮没有体积发光。
 
-PathIntegrator 的一次循环：
+PathIntegrator 先查最近事件，结算表面自发光或逃逸时的环境光，再取得材质的散射响应。启用显式采灯时，先从当前表面估计可见光源的直接反射光。主路径随后采一个方向，更新吞吐量并发出延续射线。[路径积分器](path-integrator.md)
 
-1. 查询最近事件；miss 时累计环境光。
-2. 表面事件先累计材质发光。
-3. 检查散射深度，通过 Material 统一入口构造当前点的 ScatteringResponse。
-4. 按策略采样并更新路径权重。
-5. 生成下一条射线，统一处理深度、RR、计数和贡献分类。
-
-| CLI sampling | 做法 | 本轮介质支持 |
+| CLI 预设 | 主路径与直接光 | 支持介质 |
 |---|---|---|
-| scattering | 只从 BSDF／相函数采样继续方向 | 支持 |
-| mixture（默认） | 有目标时，以各半概率选择散射或目标方向提议 | 支持 |
-| light | NEE 估计非 delta 直接光，散射采样继续路径 | 不支持 |
-| mis | NEE 与继续路径命中光源按概率加权 | 不支持 |
+| `path-scattering` | 按 BSDF 或相函数延续 | 支持 |
+| `path-mixture`（默认） | 有合适目标时等概率选择材质或目标方向，按完整提议概率延续 | 支持 |
+| `direct-nee` | 按 BSDF 延续，可由显式采灯覆盖的直接光由 NEE 估计 | 否 |
+| `direct-mis` | 按 BSDF 延续，合并 NEE 和 BSDF 对直接光的估计 | 否 |
 
-Mixture 使用完整混合 PDF。纯 delta 响应跳过连续目标提议；同时有连续与 delta 分量时，离散样本仍计入外层策略选择概率。
-策略选择直接在积分器中完成，不依赖普通 MixturePDF 识别组件。
-Mixture 不额外执行 NEE，以免重复计算贡献。
-
-介质场景的 LightOnly／MIS 在像素循环前明确报错，因为连接段的体积透射率估计尚未实现。不可采样发光面和无法检查的自定义 Intersectable 也只在 NEE 模式下被拒绝；散射采样仍可正常处理它们。
+体积内的显式直连还需要估计阴影段的透射率。积分器在采相机射线前检查使用 NEE 的场景，也会报告无法检查的自定义 Intersectable 和缺少采样分布的发光表面。
 
 ## 7. 配置与使用
 
@@ -195,7 +185,7 @@ Mixture 不额外执行 NEE，以免重复计算贡献。
 
 ```cpp
 RenderSettings settings = scene.defaultRenderSettings();
-settings.path.sampling = PathSamplingMode::Mixture;
+settings.path.sampling = PathSamplingMode::PathMixture;
 settings.path.max_depth = 16;
 settings.aovs = FilmAOV::All;
 RenderResult result = Renderer(settings).render(scene);

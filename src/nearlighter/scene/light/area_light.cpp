@@ -7,6 +7,7 @@
 #include <nearlighter/render/hit/hit_record.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 AreaLight::AreaLight(const Primitive& primitive) : primitive_(&primitive) {
@@ -28,12 +29,11 @@ std::optional<LightSample> AreaLight::sampleLi(
     // Recover the first using the same offset ray as the visibility query.
     const Ray probe = reference.spawnRay(incoming, time);
     HitRecord record;
-    if (!primitive_->hit(probe, Interval(0.0f, infinity), record, sampler)) {
+    if (!primitive_->hit(probe, Interval(std::numeric_limits<float>::denorm_min(), infinity), record, sampler)) {
         return std::nullopt;
     }
     const Color radiance = record.material().emission(record, -incoming);
-    return LightSample{radiance, incoming, pdf,
-                       (record.point() - probe.origin()).length()};
+    return LightSample{radiance, incoming, pdf, record.t()};
 }
 
 float AreaLight::PDFLi(const HitRecord& reference,
