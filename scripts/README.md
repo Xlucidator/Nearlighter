@@ -318,4 +318,4 @@ reference 和 preview 写入各自指定路径，构建与渲染日志写入 out
 
 评估配置的 `render.sampling` 和 reference 脚本的 `--sampling` 接受相同的预设。
 可选值为 `path-scattering`、`path-mixture`、`direct-nee`、`direct-mis`，默认使用 `path-mixture`。
-含介质的场景支持 `path-scattering` 和 `path-mixture`。[各预设的采样方式](../docs/path-integrator.md#采样预设)
+四种预设都支持均匀介质散射。[各预设的采样方式](../docs/path-integrator.md#采样预设)

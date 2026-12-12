@@ -26,6 +26,9 @@ public:
      * @param sampler Random source for stochastic event location.
      * The event alternative must match the supported material family.
      * Primitive completes the binding, outgoing direction, and coordinate mapping.
+     *
+     * @par Medium Shadow Rays
+     * NEE uses the probability of no event on the clipped segment as transmittance.
      */
     virtual bool hit(const Shape& shape, const Material& material,
                      const Ray& local_ray, Interval ray_t, float ray_length,

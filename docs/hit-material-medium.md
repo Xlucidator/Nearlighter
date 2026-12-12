@@ -164,20 +164,11 @@ Scene 不保存 LightSampler，也没有额外的 LightSet 包装。
 
 ## 6. Light 与统一积分器
 
-`sampleLi(reference, time, sampler)` 从受光点朝向灯采样方向；返回的 incoming 是“受光点到灯”。返回 radiance 沿反方向传播到受光点，可见性由积分器处理。
+`sampleLi(reference, time, sampler)` 接收表面或介质的 `HitRecord`。返回的 `incoming` 从受光点指向灯，`radiance` 表示灯沿反方向发出的辐射亮度。发光端可以是面积灯或环境光。
 
-reference 接受统一 HitRecord，所以表面和介质都能使用同一个 Light 接口。AreaLight 的发光端仍是 SurfaceRecord；环境光不依赖 Primitive。本轮没有体积发光。
+`PathIntegrator` 先结算当前端点的发光，再调用 `Material::scattering()`。表面给出 `BSDF`，介质给出 `PhaseResponse`。两者都能对采灯方向求值、查询方向密度并为主路径采样。只有表面需要检查反射侧和计算投影余弦。
 
-PathIntegrator 先查最近事件，结算表面自发光或逃逸时的环境光，再取得材质的散射响应。启用显式采灯时，先从当前表面估计可见光源的直接反射光。主路径随后采一个方向，更新吞吐量并发出延续射线。[路径积分器](path-integrator.md)
-
-| CLI 预设 | 主路径与直接光 | 支持介质 |
-|---|---|---|
-| `path-scattering` | 按 BSDF 或相函数延续 | 支持 |
-| `path-mixture`（默认） | 有合适目标时等概率选择材质或目标方向，按完整提议概率延续 | 支持 |
-| `direct-nee` | 按 BSDF 延续，可由显式采灯覆盖的直接光由 NEE 估计 | 否 |
-| `direct-mis` | 按 BSDF 延续，合并 NEE 和 BSDF 对直接光的估计 | 否 |
-
-体积内的显式直连还需要估计阴影段的透射率。积分器在采相机射线前检查使用 NEE 的场景，也会报告无法检查的自定义 Intersectable 和缺少采样分布的发光表面。
+阴影射线与主路径都调用 `world().hit()`。在均匀介质中，`ExponentialFreeFlight` 负责采样段内的下一次碰撞。阴影段发生碰撞时本次直连贡献为零，主路径发生碰撞时积分器继续处理这个介质顶点。[阴影段的透射率](path-integrator.md#阴影段的透射率) · [采样预设](path-integrator.md#采样预设)
 
 ## 7. 配置与使用
 
@@ -227,4 +218,4 @@ phase 可省略，默认 Isotropic；未实现类型和无效参数会报错。�
 
 建议按 `hit_record` → `hit_method` → `primitive` → `instance` → 两类 Material → `path_integrator` → `scene` / `light` 阅读。
 
-后续方向采样、光源选择与 ReSTIR 实验应进入相应采样或积分器层；HitMethod 只定位事件。带额外距离采样权重的算法、异质介质、体积 NEE 和次表面散射仍需自己的输运契约，不能仅替换 bool hit 算法就认为已经支持。
+`HitMethod` 只定位事件。当前介质模型要求无碰撞概率等于线段透射率。需要额外距离权重的采样方法、体积自发光和次表面散射仍需扩展积分器。

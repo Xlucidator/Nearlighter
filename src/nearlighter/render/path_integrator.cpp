@@ -47,10 +47,10 @@ BxDFFlags geometricSide(const SurfaceRecord& surface, const Vec3f& incoming) {
 
 }  // namespace
 
-/** Previous BSDF sample used to weight endpoint emission. */
+/** Previous direction sample that competes with explicit light sampling. */
 struct PathIntegrator::PreviousScatter {
     HitRecord vertex;
-    float bsdf_pdf;
+    float scatter_pdf;
 };
 
 PathIntegrator::PathIntegrator(PathIntegratorOptions options) : options_(options) {
@@ -62,9 +62,6 @@ PathIntegrator::PathIntegrator(PathIntegratorOptions options) : options_(options
 void PathIntegrator::validateScene(const Scene& scene, const PathIntegratorOptions& options) {
     if (!options.usesNEE()) return;
     std::ostringstream issues;
-    if (scene.containsMedia()) {
-        issues << "\n- media require path-scattering or path-mixture (volume NEE is unavailable)";
-    }
     if (!scene.inspectionComplete()) issues << "\n- custom Intersectable content cannot be inspected for NEE";
     if (scene.unsampleableEmitterCount()) {
         issues << "\n- emissive surfaces without direction PDFs require path-scattering or path-mixture";
@@ -122,10 +119,10 @@ FilmSample PathIntegrator::trace(const Ray& camera_ray, const RenderContext& con
 
     FilmSample result{};
     Ray ray = camera_ray;
-    Color path_throughput(1, 1, 1);
-    int scattering_events = 0;
-    float eta_scale = 1.0f;
-    std::optional<PreviousScatter> previous_reflection;
+    Color path_throughput(1, 1, 1);  // Camera contribution per unit radiance at the current vertex.
+    int scattering_events = 0;       // Number of scattering events before this vertex.
+    float eta_scale = 1.0f;          // Russian roulette correction for refractive paths.
+    std::optional<PreviousScatter> previous_scatter;
 
     while (true) {
         /* ===== Closest Event ===== */
@@ -150,10 +147,8 @@ FilmSample PathIntegrator::trace(const Ray& camera_ray, const RenderContext& con
 
         if (!isBlack(emitted)) {
             // Only this source emission competes with the light sample at the previous vertex.
-            const float mis_weight = previous_reflection
-                ? emissionWeight(*previous_reflection, hit ? &record : nullptr, ray.direction(), context)
-                : 1.0f;
-            addContribution(result, path_throughput * emitted * mis_weight, scattering_events, counters);
+            const float emission_weight = emissionWeight(previous_scatter, surface, ray.direction(), context);
+            addContribution(result, path_throughput * emitted * emission_weight, scattering_events, counters);
         }
         if (!hit) break;
         if (scattering_events >= options_.max_depth) {
@@ -164,23 +159,30 @@ FilmSample PathIntegrator::trace(const Ray& camera_ray, const RenderContext& con
         /* ===== Scattering ===== */
         const ScatteringResponse scattering = record.material().scattering(record);
         if (std::holds_alternative<std::monostate>(scattering)) break;
-        const BSDF* bsdf = surface ? &std::get<BSDF>(scattering) : nullptr;
-        if (bsdf && bsdf->empty()) break;
-        const DirectionResponse& response = bsdf ? static_cast<const DirectionResponse&>(*bsdf)
-                                                : std::get<PhaseResponse>(scattering);
-        const bool has_continuous_response = !bsdf ||
-            hasAnyFlag(bsdf->flags(), BxDFFlags::Diffuse | BxDFFlags::Glossy);
+
+        const DirectionResponse* response;
+        bool has_continuous_response;
+        if (surface) {
+            const BSDF& bsdf = std::get<BSDF>(scattering);
+            if (bsdf.empty()) break;
+            response = &bsdf;
+            has_continuous_response = hasAnyFlag(bsdf.flags(), BxDFFlags::Diffuse | BxDFFlags::Glossy);
+        } else {
+            response = &std::get<PhaseResponse>(scattering);
+            has_continuous_response = true;
+        }
 
         /* ----- Direct Lighting (NEE) ----- */
-        if (explicit_lighting && bsdf && has_continuous_response) {
-            const Color direct = estimateDirect(record, *bsdf, ray.time(), context, sampler, counters);
-            addContribution(result, path_throughput * direct, scattering_events + 1, counters);
+        const bool use_nee = explicit_lighting && has_continuous_response;
+        if (use_nee) {
+            const Color direct_light = estimateDirectLight(record, *response, ray.time(), context, sampler, counters);
+            addContribution(result, path_throughput * direct_light, scattering_events + 1, counters);
         }
 
         /* ----- Path Continuation ----- */
         const auto sample = mix_targets && has_continuous_response
-            ? sampleTargetMixture(record, response, SurfacePDF(scene.samplingTargets(), record.point()), sampler)
-            : response.sample(record.outgoing(), sampler);
+            ? sampleTargetMixture(record, *response, SurfacePDF(scene.samplingTargets(), record.point()), sampler)
+            : response->sample(record.outgoing(), sampler);
         if (!sample) break;
         if (surface && !hasAnyFlag(sample->flags, geometricSide(*surface, sample->incoming))) break;
         if (!(sample->pdf > 0.0f) || !std::isfinite(sample->pdf)) {
@@ -195,12 +197,14 @@ FilmSample PathIntegrator::trace(const Ray& camera_ray, const RenderContext& con
         }
         if (maximumComponent(path_throughput) == 0.0f) break;
 
-        // A mixed BSDF can sample a delta event even after NEE.
-        if (explicit_lighting && hasAnyFlag(sample->flags, BxDFFlags::Reflection) &&
-            !hasAnyFlag(sample->flags, BxDFFlags::Specular)) {
-            previous_reflection = PreviousScatter{record, sample->pdf};
+        // NEE covers phase samples and continuous reflection, even when its shadow ray was blocked.
+        // A mixed BSDF can still draw a delta event after NEE.
+        const bool continuous_reflection = hasAnyFlag(sample->flags, BxDFFlags::Reflection) &&
+                                           !hasAnyFlag(sample->flags, BxDFFlags::Specular);
+        if (use_nee && (!surface || continuous_reflection)) {
+            previous_scatter = PreviousScatter{record, sample->pdf};
         } else {
-            previous_reflection.reset();
+            previous_scatter.reset();
         }
         ray = record.spawnRay(sample->incoming, ray.time());
         eta_scale *= sample->eta * sample->eta;
@@ -221,9 +225,9 @@ FilmSample PathIntegrator::trace(const Ray& camera_ray, const RenderContext& con
     return result;
 }
 
-Color PathIntegrator::estimateDirect(const HitRecord& record, const BSDF& bsdf, float time,
-                                     const RenderContext& context, Sampler& sampler,
-                                     IntegratorCounters& counters) const {
+Color PathIntegrator::estimateDirectLight(const HitRecord& record, const DirectionResponse& response, float time,
+                                          const RenderContext& context, Sampler& sampler,
+                                          IntegratorCounters& counters) const {
     /* ----- Light Proposal ----- */
     const auto selected = context.lightSampler().select(sampler.next1D());
     if (!selected) return {};
@@ -232,40 +236,49 @@ Color PathIntegrator::estimateDirect(const HitRecord& record, const BSDF& bsdf, 
     const float light_pdf = selected->pmf * light->pdf;
     if (!(light_pdf > 0.0f) || !std::isfinite(light_pdf) || !finiteColor(light->radiance)) return {};
 
-    /* ----- Surface Response and Visibility ----- */
-    const SurfaceRecord& surface = record.surface();
-    if (geometricSide(surface, light->incoming) != BxDFFlags::Reflection) return {};
-    const Color value = bsdf.evaluate(surface.outgoing, light->incoming);
-    const float cosine = std::fabs(dot(surface.normal, light->incoming));
-    if (isBlack(value) || cosine == 0.0f) return {};
+    /* ----- Scattering Response ----- */
+    float projection = 1.0f;
+    if (record.isSurface()) {
+        const SurfaceRecord& surface = record.surface();
+        if (geometricSide(surface, light->incoming) != BxDFFlags::Reflection) return {};
+        projection = std::fabs(dot(surface.normal, light->incoming));
+    }
+    const Color value = response.evaluate(record.outgoing(), light->incoming);
+    if (isBlack(value) || projection == 0.0f) return {};
 
+    /* ----- Visibility and Transmittance ----- */
     const Ray shadow_ray = record.spawnRay(light->incoming, time);
     // Query positive hits up to the light, including the last float before its endpoint.
     const Interval segment(std::numeric_limits<float>::denorm_min(), light->endpoint_t);
     HitRecord blocker;
     ++counters.shadow_rays;
+    // Free flight lets the shadow ray through with probability equal to segment transmittance.
     if (context.scene().world().hit(shadow_ray, segment, blocker, sampler) &&
         blocker.t() < light->endpoint_t) return {};
 
     /* ----- Direct Light Estimate ----- */
     // Compare both proposals at the direction drawn from the light.
     const float mis_weight = options_.sampling == PathSamplingMode::DirectMIS
-        ? powerHeuristic(light_pdf, bsdf.PDF(surface.outgoing, light->incoming)) : 1.0f;
-    return value * light->radiance * (cosine * mis_weight / light_pdf);
+        ? powerHeuristic(light_pdf, response.PDF(record.outgoing(), light->incoming)) : 1.0f;
+    return value * light->radiance * (projection * mis_weight / light_pdf);
 }
 
-float PathIntegrator::emissionWeight(const PreviousScatter& previous, const HitRecord* emitter,
-                                     const Vec3f& direction, const RenderContext& context) const {
+float PathIntegrator::emissionWeight(const std::optional<PreviousScatter>& previous,
+                                     const SurfaceRecord* emitter, const Vec3f& direction,
+                                     const RenderContext& context) const {
+    if (!previous) return 1.0f;
     const Scene& scene = context.scene();
-    const Light* light = emitter ? static_cast<const Light*>(scene.findAreaLights(emitter->primitive()))
+    const Light* light = emitter ? static_cast<const Light*>(scene.findAreaLights(*emitter->primitive))
                                  : scene.environment();
     if (!light) return 1.0f;
     const float light_pdf = context.lightSampler().PMF(*light) *
-                            light->PDFLi(previous.vertex, unit_vector(direction));
-    // A ray can reach an emitter outside the light proposal's directional support.
+                            light->PDFLi(previous->vertex, unit_vector(direction));
+    // Keep the full emission when the light proposal cannot sample this direction.
     if (!(light_pdf > 0.0f) || !std::isfinite(light_pdf)) return 1.0f;
-    if (options_.sampling == PathSamplingMode::DirectNEE) return 0.0f;
-    return powerHeuristic(previous.bsdf_pdf, light_pdf);
+    if (options_.sampling == PathSamplingMode::DirectMIS) {
+        return powerHeuristic(previous->scatter_pdf, light_pdf);
+    }
+    return 0.0f;  // DirectNEE assigns this connection to the light sample.
 }
 
 std::optional<ScatteringSample> PathIntegrator::sampleTargetMixture(

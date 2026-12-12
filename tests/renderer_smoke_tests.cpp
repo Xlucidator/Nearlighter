@@ -309,6 +309,18 @@ void testShadowEndpoint(nearlighter::test::Context& context) {
     context.expectVecNear(visible.image().at(0, 0), white / pi, 1e-5f,
                           "a receiver sees the full radiance reflected from the axial light");
 
+    // Only the shadow segment crosses the sphere, with optical depth log(2).
+    LinearAggregate fog = world;
+    fog.add(std::make_shared<Primitive>(
+        std::make_shared<Sphere>(Point3f(0, 0, 5), 1),
+        std::make_shared<Homogeneous>(0.5f * std::log(2.0f), Color())));
+    auto fog_settings = settings;
+    fog_settings.samples_per_pixel = 16384;
+    const Scene attenuated("shadow through fog", camera, fog_settings, Color(), fog);
+    const auto through_fog = Renderer(fog_settings).render(attenuated);
+    context.expectVecNear(through_fog.image().at(0, 0), white * (0.5f / pi), 0.006f,
+                          "shadow rays account for medium transmittance exactly once");
+
     // Triangle::hit excludes its upper bound, so shortening the interval by one ULP loses this blocker.
     const float z = std::nextafter(height, 0.0f);
     world.add(std::make_shared<Primitive>(
@@ -421,31 +433,32 @@ void testEstimatorMeans(nearlighter::test::Context& context) {
                           LinearAggregate(medium), {target});
         settings.path.max_depth = 32;
         Color scattering_mean;
-        for (auto mode : {PathSamplingMode::PathScattering, PathSamplingMode::PathMixture}) {
+        for (auto mode : {PathSamplingMode::PathScattering, PathSamplingMode::PathMixture,
+                          PathSamplingMode::DirectNEE, PathSamplingMode::DirectMIS}) {
             settings.path.sampling = mode;
             const auto result = Renderer(settings).render(scene);
             const Color beauty = result.image().at(0, 0);
-            context.expectTrue(result.stats.counters.medium_interactions > 1000 && result.stats.counters.surface_interactions == 0,
-                               "unified path actually queries volume events");
-            context.expectTrue(result.stats.counters.shadow_rays == 0 && result.stats.counters.invalid_contributions == 0,
-                               "volume continuation needs no unimplemented shadow estimator");
+            const auto& counters = result.stats.counters;
+            context.expectTrue(counters.medium_interactions > 1000 && counters.surface_interactions == 0,
+                               "the camera path scatters only in the medium");
+            const bool explicit_lighting = mode == PathSamplingMode::DirectNEE || mode == PathSamplingMode::DirectMIS;
+            context.expectTrue((counters.shadow_rays > 0) == (explicit_lighting && albedo > 0),
+                               "only explicit lighting at scattering events traces shadow rays");
+            context.expectTrue(counters.invalid_contributions == 0 && counters.invalid_pdf_terminations == 0,
+                               "volume sampling produces finite contributions and valid PDFs");
             context.expectVecNear(beauty, result.film.emission().at(0, 0) +
                 result.film.direct().at(0, 0) + result.film.indirect().at(0, 0), 0.0002f,
                 "volume paths preserve the AOV identity");
             if (albedo == 0) context.expectNear(beauty.x(), std::exp(-0.7f), 0.012f,
                                                "absorbing sphere matches analytic Beer transmittance");
-            if (albedo == 1) context.expectNear(beauty.x(), 1, 0.002f,
+            // The single-scattering integral over radius and exit direction is derived in tests/README.md.
+            context.expectNear(result.film.direct().at(0, 0).x(), albedo * 0.277680f, 0.010f,
+                               "one volume scatter contributes exactly once to direct light");
+            if (albedo == 1) context.expectNear(beauty.x(), 1, explicit_lighting ? 0.015f : 0.002f,
                                                "conservative medium in uniform illumination conserves energy");
             if (mode == PathSamplingMode::PathScattering) scattering_mean = beauty;
             else context.expectVecNear(beauty, scattering_mean, 0.015f,
-                                       "volume mixture and phase-only estimates have matching means");
-        }
-        for (auto mode : {PathSamplingMode::DirectNEE, PathSamplingMode::DirectMIS}) {
-            settings.path.sampling = mode;
-            bool rejected = false;
-            try { (void)Renderer(settings).render(scene); }
-            catch (const std::invalid_argument&) { rejected = true; }
-            context.expectTrue(rejected, "volume NEE fails before camera sampling");
+                                       "volume estimators agree with the phase-only mean");
         }
     }
 }

@@ -11,13 +11,13 @@
 #include <functional>
 #include <optional>
 
-class BSDF;
 class HitRecord;
 class RenderContext;
 class Ray;
 class Sampler;
 class Scene;
 class SurfacePDF;
+struct SurfaceRecord;
 
 /** Row-level integration state. */
 struct RenderProgress {
@@ -95,13 +95,14 @@ private:
     // ========== Sampling Estimators ==========
 
     /** Local direct radiance from one explicit light sample. */
-    Color estimateDirect(const HitRecord& record, const BSDF& bsdf, float time,
-                         const RenderContext& context, Sampler& sampler,
-                         IntegratorCounters& counters) const;
+    Color estimateDirectLight(const HitRecord& record, const DirectionResponse& response, float time,
+                              const RenderContext& context, Sampler& sampler,
+                              IntegratorCounters& counters) const;
 
-    /** Endpoint emission weight for a ray sampled by continuous reflection. */
-    float emissionWeight(const PreviousScatter& previous, const HitRecord* emitter,
-                         const Vec3f& direction, const RenderContext& context) const;
+    /** Surface or environment emission has unit weight without a competing light proposal. */
+    float emissionWeight(const std::optional<PreviousScatter>& previous,
+                         const SurfaceRecord* emitter, const Vec3f& direction,
+                         const RenderContext& context) const;
 
     /** One continuation sample from the equal mixture of material and target proposals. */
     static std::optional<ScatteringSample> sampleTargetMixture(

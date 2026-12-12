@@ -79,14 +79,14 @@ cornell_smoke      final_scene      cornell_ball    cornell_bunny
 ./build/release/Nearlighter --help
 ```
 
-通过 `--sampling` 选择采样策略：
+通过 `--sampling` 选择采样策略。四种预设都支持表面与均匀介质散射。
 
-| 参数 | 策略 | 支持场景 |
-|---|---|---|
-| `path-scattering` | 按材质散射分布延续路径 | 表面与介质 |
-| `path-mixture`（默认） | 混合材质散射与场景指定的目标方向 | 表面与介质 |
-| `direct-nee` | 显式采灯估计直接反射光，按 BSDF 延续路径 | 纯表面 |
-| `direct-mis` | 用 MIS 合并光源与 BSDF 对直接光的估计 | 纯表面 |
+| 参数 | 策略 |
+|---|---|
+| `path-scattering` | 按材质散射分布延续路径 |
+| `path-mixture`（默认） | 混合材质散射与场景指定的目标方向 |
+| `direct-nee` | 显式采灯估计直接光，按材质散射分布延续路径 |
+| `direct-mis` | 用 MIS 合并光源采样与材质散射采样对直接光的估计 |
 
 `path-mixture` 在场景没有指定目标时使用材质散射分布。
 
