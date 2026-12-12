@@ -36,8 +36,8 @@ public:
      * Tests the common ray interval of all three axis slabs.
      *
      * @param ray Ray in the same coordinate space as this box.
-     * @param ray_t Accepted ray-parameter interval.
-     * @return true when clipping leaves a positive-width interval.
+     * @param ray_t Closed ray-parameter interval for conservative culling.
+     * @return true when clipping leaves at least one candidate parameter.
      */
     bool hit(const Ray& ray, Interval ray_t) const;
 

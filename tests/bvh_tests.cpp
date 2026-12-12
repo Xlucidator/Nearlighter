@@ -10,6 +10,7 @@
 #include <nearlighter/scene/object/instance.h>
 #include <nearlighter/scene/object/linear_aggregate.h>
 #include <nearlighter/scene/object/primitive.h>
+#include <nearlighter/shape/quad.h>
 #include <nearlighter/shape/sphere.h>
 #include <nearlighter/geometry/transform.h>
 
@@ -68,6 +69,20 @@ void compareHit(nearlighter::test::Context& context,
                        std::string(ray_name) + " face orientation");
     context.expectTrue(bvh_record.surface().material == list_record.surface().material,
                        std::string(ray_name) + " material binding");
+}
+
+void testCornellBackWall(nearlighter::test::Context& context) {
+    const auto wall = std::make_shared<Quad>(
+        Point3f(0, 0, 555), Vec3f(555, 0, 0), Vec3f(0, 555, 0));
+    const LinearAggregate world(std::make_shared<Primitive>(wall, material()));
+    const BVH bvh(world);
+
+    // Both padded z bounds round to the same distance from the camera.
+    const Ray ray(Point3f(278, 278, -800), Vec3f(0.25f, 0.75f, 10));
+    ShapeHit hit;
+    context.expectTrue(wall->hit(ray, Interval(0, infinity), hit),
+                       "Cornell ray should hit the back wall directly");
+    compareHit(context, world, bvh, ray, "Cornell back wall");
 }
 
 void testInstances(nearlighter::test::Context& context) {
@@ -171,6 +186,7 @@ int main() {
         compareHit(context, world, bvh, rays[index],
                    "ray " + std::to_string(index));
     }
+    testCornellBackWall(context);
     testInstances(context);
     testMixedRecords(context);
     return context.finish("BVH tests");

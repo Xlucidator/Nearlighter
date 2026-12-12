@@ -23,7 +23,7 @@ public:
     // Self
     float size() const { return max - min; }
     float center() const { return (min + max) * 0.5; }
-    bool is_null() const { return max <= min; }
+    bool is_null() const { return max < min; } // A closed interval [t, t] still contains t, even though its width is zero.
     // Out
     bool contains(float x) const { return min <= x && x <= max; }
     bool surrounds(float x) const { return min < x && x < max; }

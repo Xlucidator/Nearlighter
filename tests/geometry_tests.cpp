@@ -18,6 +18,7 @@
 #include <nearlighter/shape/triangle.h>
 
 #include <cmath>
+#include <initializer_list>
 #include <memory>
 
 namespace {
@@ -272,25 +273,42 @@ void testMesh(nearlighter::test::Context& context) {
     }
 }
 
+void testInterval(nearlighter::test::Context& context) {
+    context.expectTrue(Interval(2.0f, 1.0f).is_null(),
+                       "reversed bounds should form an empty interval");
+    context.expectFalse(Interval(2.0f, 2.0f).is_null(),
+                        "a closed interval with equal endpoints contains one value");
+    context.expectFalse(Interval::unit.is_null(),
+                        "the unit interval should be nonempty");
+}
+
 void testAABB(nearlighter::test::Context& context) {
     const AABB bounds(Point3f(-1.0f, -1.0f, -1.0f),
                       Point3f(1.0f, 1.0f, 1.0f));
-    context.expectTrue(
-        bounds.hit(
-            Ray(Point3f(0.0f, 0.0f, -3.0f), Vec3f(0.0f, 0.0f, 1.0f)),
-            Interval(0.0f, infinity)),
-        "ray through AABB should hit");
+    const Ray ray(Point3f(0.0f, 0.0f, -3.0f), Vec3f(0.0f, 0.0f, 1.0f));
+    context.expectTrue(bounds.hit(ray, Interval(0.0f, infinity)),
+                       "ray through AABB should hit");
+    context.expectTrue(bounds.hit(ray, Interval(0.0f, 2.0f)),
+                       "AABB entry at the query endpoint should survive clipping");
+    context.expectFalse(bounds.hit(ray, Interval(0.0f, std::nextafter(2.0f, 0.0f))),
+                        "segment ending just before AABB entry should miss");
+
+    // At this scale both padded faces round back to the plane itself.
+    const AABB distant_plane(Point3f(-1.0f, -1.0f, 100000.0f),
+                             Point3f(1.0f, 1.0f, 100000.0f));
+    context.expectTrue(distant_plane.hit(ray, Interval(0.0f, infinity)),
+                       "a planar AABB should remain hittable at large coordinates");
+
     context.expectFalse(
         bounds.hit(
             Ray(Point3f(2.0f, 0.0f, -3.0f), Vec3f(0.0f, 0.0f, 1.0f)),
             Interval(0.0f, infinity)),
         "parallel ray outside AABB should miss");
-    context.expectTrue(
-        bounds.hit(
-            Ray(Point3f(1.0f, 0.0f, -3.0f),
-                Vec3f(0.0f, 0.0f, 1.0f)),
-            Interval(0.0f, infinity)),
-        "parallel ray on an AABB slab boundary should hit");
+    for (float dx : {0.0f, -0.0f}) {
+        const Ray parallel(Point3f(1.0f, 0.0f, -3.0f), Vec3f(dx, 0.0f, 1.0f));
+        context.expectTrue(bounds.hit(parallel, Interval(0.0f, infinity)),
+                           "parallel ray on an AABB boundary should hit for either sign of zero");
+    }
 }
 
 void testMatrices(nearlighter::test::Context& context) {
@@ -418,6 +436,7 @@ int main() {
     testTriangle(context);
     testBox(context);
     testMesh(context);
+    testInterval(context);
     testAABB(context);
     testMatrices(context);
     testPrimitiveTransforms(context);

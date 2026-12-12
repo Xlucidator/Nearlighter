@@ -49,14 +49,8 @@ void AABB::uunion(const AABB& other) {
 
 /**
  * @par Implementation
- * Intersects the ray interval with one slab at a time.
- * - Compute the entry and exit parameters on the current axis.
- * - Order them to support either ray direction.
- * - Clip the shared interval and reject it once empty.
- *
- * Zero direction components intentionally rely on IEEE-754 division:
- * - Infinite endpoints preserve or reject parallel rays by their origin.
- * - A boundary origin produces NaN and follows the comparison ordering.
+ * Intersect the closed ray interval with each axis slab.
+ * The primitive makes the final decision about endpoint hits.
  */
 bool AABB::hit(const Ray& ray, Interval ray_t) const {
     const Point3f& ray_origin = ray.origin();
@@ -66,6 +60,11 @@ bool AABB::hit(const Ray& ray, Interval ray_t) const {
         const Interval& axis_interval = getAxisInterval(axis);
         const float ray_orig_axis = ray_origin[axis];
         const float ray_dir_axis = ray_direction[axis];
+        if (ray_dir_axis == 0.0f) {
+            // A parallel ray on either boundary stays inside the slab.
+            if (!axis_interval.contains(ray_orig_axis)) return false;
+            continue;
+        }
 
         float near_t = (axis_interval.min - ray_orig_axis) / ray_dir_axis;
         float far_t  = (axis_interval.max - ray_orig_axis) / ray_dir_axis;
@@ -73,6 +72,8 @@ bool AABB::hit(const Ray& ray, Interval ray_t) const {
 
         ray_t.min = std::max(ray_t.min, near_t);
         ray_t.max = std::min(ray_t.max, far_t);
+        // Even after padding, a thin slab's entry and exit can round to the same t.
+        // Keep that candidate for the primitive's intersection test.
         if (ray_t.is_null()) return false;
     }
     return true;

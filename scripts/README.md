@@ -12,8 +12,8 @@
 | full | RTIOW Cornell，256×256 | generate_reference.py |
 | benchmark | 官方 Cornell GT、Bunny 高 SPP 回归图 | prepare_benchmark.py |
 
-`prepare_benchmark.py` 完成后可以运行 benchmark；quick 和 full 还需要生成各自的 reference。
-下面的生成命令仅在首次缺少对应 reference 时运行，不替换已经保存的基线。
+`prepare_benchmark.py` 完成后可以运行 benchmark。quick 和 full 使用修复 [Cornell 后墙漏交](../docs/hit-calculation.md#薄包围盒的区间裁剪)后的 v2 参考图。
+如果本地只有 v1，请用修复后的 Release 构建分别生成 v2，保留 v1 用于历史对照。仅运行缺少的参考图对应的生成命令。
 
 ```bash
 # 构建并验证两个约定配置
@@ -27,16 +27,18 @@ ctest --preset release
 # 首次准备 quick reference
 python3 scripts/generate_reference.py \
     --scene assets/scenes/cornell_box_rtow.json \
-    --output benchmark/references/cornell_box_rtow_quick_v1/reference.pfm \
-    --preview benchmark/references/cornell_box_rtow_quick_v1/preview.ppm \
-    --width 64 --height 64 --spp 512 --max-depth 25 --seed 1 --skip-build
+    --output benchmark/references/cornell_box_rtow_quick_v2/reference.pfm \
+    --preview benchmark/references/cornell_box_rtow_quick_v2/preview.ppm \
+    --width 64 --height 64 --spp 512 --max-depth 25 --seed 1 \
+    --sampling path-mixture --skip-build
 
 # 首次准备 full reference
 python3 scripts/generate_reference.py \
     --scene assets/scenes/cornell_box_rtow.json \
-    --output benchmark/references/cornell_box_rtow_full_v1/reference.pfm \
-    --preview benchmark/references/cornell_box_rtow_full_v1/preview.ppm \
-    --width 256 --height 256 --spp 1024 --max-depth 25 --seed 1 --skip-build
+    --output benchmark/references/cornell_box_rtow_full_v2/reference.pfm \
+    --preview benchmark/references/cornell_box_rtow_full_v2/preview.ppm \
+    --width 256 --height 256 --spp 1024 --max-depth 25 --seed 1 \
+    --sampling path-mixture --skip-build
 
 # 首次准备外部 benchmark 数据和 reference
 python3 scripts/prepare_benchmark.py --skip-build
