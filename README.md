@@ -1,222 +1,146 @@
 # Nearlighter
 
-Nearlighter 是一个用于学习与实验的 CPU 路径追踪渲染器，基础框架参考 [Ray Tracing in One Weekend 系列](https://github.com/RayTracing/raytracing.github.io)。项目支持通过 JSON 加载场景，也可以作为 C++ 库使用。
+Nearlighter 是一个用 C++17 编写的 CPU 路径追踪渲染器。你可以在命令行渲染 JSON 场景，在图形界面中观察画面逐步收敛、比较采样策略，也可以将渲染器作为 C++ 库接入其他项目。
+
+<img src="docs/nearlighter-gui-demo.png" alt="Nearlighter GUI 中的 Cornell 玻璃兔、采样设置与渲染统计" width="680">
 
 ## 功能特性
 
-- 路径追踪与 BVH 加速，支持散射采样、混合采样、光源采样和 MIS
-- 球体、四边形、三角形与网格，支持对象组合及实例变换
-- 漫反射、GGX 金属、理想电介质、自发光表面与均匀介质
-- 区域光源、常量环境光，以及各向同性介质散射
-- 纯色、棋盘格、图像与 Perlin 噪声纹理
-- 多样本抗锯齿、景深与运动模糊
-- PPM 图像与线性 PFM 输出，支持分层输出（AOV）、采样方差、亮度均值标准误差和渲染统计
-- 可续算的渐进渲染接口与可选的桌面预览，支持暂停、调整采样目标和切换图层
+- **光照与材质**　支持漫反射、镜面反射、GGX 粗糙金属、玻璃折射和均匀介质散射，可渲染软阴影与间接光照。
+- **几何与加速**　支持球体、四边形、长方体和三角形，可加载 OBJ 和 PLY 网格。场景和网格均使用 BVH 加速求交。
+- **纹理与相机**　支持图像、棋盘格和 Perlin 噪声纹理，以及多样本抗锯齿、景深和运动模糊。
+- **采样与预览**　提供四种路径采样模式。渐进渲染可暂停和继续，支持切换光照图层、查看样本方差与标准误差。
 
-## 依赖与构建
+## 构建方式
 
-### 环境需求
+### 环境依赖
 
-- CMake 3.20 或更高版本
-- 支持 C++17 的编译器
-- Git，用于获取第三方依赖
-- GNU Make，供内置 CMake preset 使用
+- 使用 Git 获取源码和子模块。构建需要 CMake 3.20 或更高版本和支持 C++17 的编译器，内置预设使用 GNU Make。
+- GUI 还需要 C 编译器、OpenGL 开发库和支持 OpenGL 3.3 Core 的图形环境。Linux 默认使用 X11，Ubuntu 可安装 `xorg-dev` 和 `libgl1-mesa-dev`。WSL 可使用 WSLg。
+- 集成评估需要 Python 3，仅使用标准库。
 
-GUI 需要 C 编译器和 OpenGL 开发库，运行时需要能创建 OpenGL 3.3 Core 上下文的图形环境。GLFW 3.4 和 Dear ImGui 1.93.1 随 Git 子模块提供。Linux 默认使用 X11，Ubuntu 可安装 `xorg-dev` 和 `libgl1-mesa-dev` 补齐开发依赖。在 WSL 下可使用 WSLg。
-
-评估脚本额外需要 Python 3。克隆项目后，在项目根目录初始化依赖：
+### 克隆与构建
 
 ```bash
-git submodule update --init --recursive
-```
-
-### 构建方式
-
-以下命令均从项目根目录执行。`release` 和 `debug` 两个 preset 默认同时构建 `Nearlighter-CLI`、`Nearlighter-GUI`、库与测试。两个程序共用各自配置目录内的 `assets/`。评估脚本使用 Release 版 CLI，结果写入 `build/evaluation/`。
-
-Release 用于正常渲染和性能评估，输出位于 `build/release/`。
-
-```bash
+git clone --recurse-submodules https://github.com/Xlucidator/Nearlighter.git
+cd Nearlighter
 cmake --preset release
-cmake --build --preset release
+cmake --build --preset release --parallel 4
 ```
 
-Debug 用于开发和错误检查，输出位于 `build/debug/`。
+若克隆时未拉取子模块，在项目根目录执行 `git submodule update --init --recursive`。已包含完整 `thirdparty/` 的源码包可直接从 CMake 配置步骤开始。
 
-```bash
-cmake --preset debug
-cmake --build --preset debug
-```
+上述命令在 `build/release/` 下生成 `Nearlighter-CLI` 和 `Nearlighter-GUI`，同时构建库与测试。调试时将两条 CMake 命令中的 `release` 换成 `debug`，产物位于 `build/debug/`。
 
-如需其他构建工具，可通过 `CMakeUserPresets.json` 定义本地 preset。VS Code 配置见 [CMake Preset 使用说明](docs/vscode-cmake.md)。
-
-### 单独构建一个程序
-
-配置后可用 `--target` 选择构建目标。以下两行按需选择，调试时把 `release` 换为 `debug`。
-
-```bash
-cmake --build --preset release --target gui --parallel 4
-cmake --build --preset release --target cli --parallel 4
-```
-
-在 `build/release/` 内也可直接运行 `make gui` 或 `make cli`。要运行全部 CTest，先执行一次不带 `--target` 的完整构建。
-
-没有图形开发依赖时，执行 `cmake --preset release -DNEARLIGHTER_BUILD_GUI=OFF` 跳过图形依赖检查，随后按需构建 CLI。再次执行 `cmake --preset release` 即可恢复双版本配置。通过 `add_subdirectory` 接入 SDK 时 GUI 默认关闭。
+- 仅构建一个程序时，在构建命令末尾加上 `--target cli` 或 `--target gui`。
+- 没有图形开发库时，用 `cmake --preset release -DNEARLIGHTER_BUILD_GUI=OFF` 配置，再执行构建命令。
 
 ## 使用方式
 
-### 命令行渲染
+以下命令均在项目根目录执行。CLI 和 GUI 默认使用 `direct-mis` 渲染 `cornell_box_rtow`。两者都可通过 `--scene` 指定[内置场景](assets/scenes/)的名称或 JSON 路径。读取当前目录下的文件时，使用 `--scene ./scene.json`。
 
-默认渲染 Cornell Box，在终端显示进度，并输出到当前目录的 `out.ppm`：
-
-```bash
-./build/release/Nearlighter-CLI
-```
-
-使用内置场景名称，或指定场景 JSON 路径：
-
-```bash
-./build/release/Nearlighter-CLI --scene earth
-./build/release/Nearlighter-CLI --scene experiments/test.json
-```
-
-内置名称可省略 `.json`；包含目录的相对路径以当前工作目录为基准，也支持绝对路径。内置场景包括：
-
-```text
-bouncing_spheres   checker_spheres  earth          perlin_sphere
-quads              simple_light     cornell_box_rtow
-cornell_smoke      final_scene      cornell_ball    cornell_bunny
-```
-
-覆盖分辨率、每像素样本数和输出路径；需要线性图像时增加 `--linear-output`：
+### CLI 渲染
 
 ```bash
 ./build/release/Nearlighter-CLI --scene cornell_box_rtow \
-    --width 400 --height 400 --spp 64 --max-depth 25 \
-    --output out.ppm --linear-output out.pfm
-./build/release/Nearlighter-CLI --help
+    --width 256 --height 256 --spp 16 --sampling direct-mis \
+    --output build/cornell.ppm --linear-output build/cornell.pfm
 ```
 
-通过 `--sampling` 选择采样策略。四种预设都支持表面与均匀介质散射。
+`--spp` 指定每像素样本数（SPP）。省略 `--output` 时，图像写入当前目录的 `out.ppm`。加上 `--linear-output` 可额外保存线性 RGB 浮点图像。运行 `./build/release/Nearlighter-CLI --help` 查看全部参数。
 
-| 参数 | 策略 |
-|---|---|
-| `path-scattering` | 按材质散射分布延续路径 |
-| `path-mixture` | 混合材质散射与场景指定的目标方向 |
-| `direct-nee` | 显式采灯估计直接光，按材质散射分布延续路径 |
-| `direct-mis`（默认） | 用 MIS 合并光源采样与材质散射采样对直接光的估计 |
-
-`path-mixture` 在场景没有指定目标时使用材质散射分布。
-
-### 渐进预览
+### GUI 渐进预览
 
 ```bash
-./build/release/Nearlighter-GUI
-./build/release/Nearlighter-GUI --scene cornell_ball
 ./build/release/Nearlighter-GUI --scene cornell_bunny
 ```
 
-`Nearlighter-GUI` 默认使用 `direct-mis` 连续采样 Cornell Box。可用 `--scene` 打开其他场景，也可以在右侧选择预设或输入 JSON 路径后点击 **Load**。切换采样策略、修改分辨率、最大深度、轮盘起始深度或种子会重新开始采样。
+- 在 **Scene** 中切换场景。默认连续采样，取消 **Continuous** 后可设置 **Target SPP**，达到目标时自动停止采样。
+- 用 **Pause** 和 **Resume** 暂停与继续。切换图层会保留样本，修改采样模式或分辨率会重新渲染。
+- 左上角可切换合成图、自发光、直接光、间接光、样本方差和标准误差。用 **Save PPM** 或 **Save PFM** 导出当前图层。
 
-- **Pause / Resume** 保留已有样本。**Stop** 释放任务，保留最后一张预览。**Restart** 从零开始。
-- 取消 **Continuous** 后按 **Target SPP** 停止。提高目标会接着采样，降低目标保留已有样本。要精确比较 1、4、16 SPP，可先设为 1 并点 **Restart**，然后逐次提高目标。
-- 左上角可选择合成图、自发光、直接光、间接光、RGB 方差和亮度均值标准误差。**Standard Error** 越亮，估计的随机误差越大。少于两个样本的像素暂时显示黑色。曝光 EV 和缩放只影响显示。
-- **Save PPM** 与 **Save PFM** 保存所选图层，默认写入当前目录的 `render.ppm` 和 `render.pfm`，同名文件会被覆盖。
+### 采样模式
 
-详见 [渐进渲染接口、线程分工与显示流程](docs/progressive-rendering.md)。
+CLI 使用 `--sampling` 选择模式，GUI 使用 **Sampling** 下拉菜单。
 
-### C++ 库接入
+| 模式 | 采样策略 |
+| --- | --- |
+| `path-scattering` | 按材质或介质的散射分布选择下一方向 |
+| `path-mixture` | 混合采样散射方向与场景指定的目标方向，未指定目标时仅按散射分布采样 |
+| `direct-nee` | 显式采样光源，用阴影射线检查可见性 |
+| `direct-mis`（默认） | 用多重重要性采样合并光源采样和散射采样得到的直接光估计 |
 
-在调用方的 CMake 中添加源码目录并链接 SDK：
-
-```cmake
-add_subdirectory(path/to/Nearlighter nearlighter)
-add_executable(my_app main.cpp)
-target_link_libraries(my_app PRIVATE Nearlighter::Nearlighter)
-```
-
-对应的 C++ 入口：
-
-```cpp
-#include <nearlighter/nearlighter.h>
-```
-
-仅需场景构造与渲染时，可链接 `nearlighter_core` 并包含 `<nearlighter/core.h>`。需要场景、图像等 I/O 时，可链接 `nearlighter_io` 并包含 `<nearlighter/io.h>`。
-
-## 测试评估
+## 评估方式
 
 ### 单元测试
 
-构建完成后，通过对应 preset 运行测试：
+完整构建 Release 后，使用 CTest 运行[单元测试](tests/README.md)。
 
 ```bash
-ctest --preset debug
 ctest --preset release
 ```
 
-测试覆盖说明见 [tests/README.md](tests/README.md)。
+如果构建的是 Debug，使用 `ctest --preset debug`。
 
 ### 集成评估
 
-评估脚本默认构建 Release、运行测试，再渲染固定场景并与参考图像比较，生成误差与性能报告。
-
-首次运行前，请按 [完整验证指南](scripts/README.md#首次完整验证) 准备参考图像。`prepare_benchmark.py` 只准备 benchmark；quick 和 full 的参考图像需要分别通过 `generate_reference.py` 生成。
+首次运行时，先下载并校验 Cornell Box 和 Stanford Bunny 数据，生成参考图。后续评估可直接执行第二条命令。
 
 ```bash
-python3 scripts/evaluate.py --suite quick
-python3 scripts/evaluate.py --suite full
+python3 scripts/prepare_benchmark.py
 python3 scripts/evaluate.py --suite benchmark
 ```
 
-`quick` 用于日常快速检查，`full` 用于较高分辨率检查，`benchmark` 包含官方 Cornell 参考图像与 Stanford Bunny 网格场景。Bunny 已改用封闭模型。若本机只有旧版数据，先运行 `python3 scripts/prepare_benchmark.py`，脚本会单独生成 v2 参考图。
+评估脚本默认构建 Release 并运行 CTest，然后将 Cornell Box 渲染结果与官方参考图比较，重复渲染 Stanford Bunny 三次以检查性能和重复性。每次运行的 `summary.json`、预览图和差值图保存在 `build/evaluation/runs/<run-id>/`。
 
-参考图像位于 `benchmark/references/`，每次评估的图像、日志和报告写入 `build/evaluation/runs/`。详细选项见 [脚本说明](scripts/README.md)，数据来源与适配限制见 [Benchmark 说明](benchmark/README.md)。
+`quick` 和 `full` 使用独立的回归参考图。准备步骤见[评估脚本说明](scripts/README.md#首次完整验证)，数据来源和比较方法见 [Benchmark 说明](benchmark/README.md)。
 
 ## 渲染示例
 
-Cornell Box
+### Cornell Glass Bunny · 3000 SPP
 
-![Cornell Box](./docs/figs/optim/cb_spp64_md25_400-3_mix_sampling.png)
+[玻璃兔](assets/scenes/cornell_bunny.json)使用由 20,000 个三角形组成的封闭网格。直接光图层中可以看到兔子的剪影，折射细节主要出现在间接光图层。
 
-运动球体
+<img src="docs/cornell_glass_bunny-spp3000.png" alt="Cornell Glass Bunny 的四个渲染图层" width="560">
 
-![运动球体](./docs/figs/blur-bouncingballs.png)
+### Final Scene · 1000 SPP
 
-## 项目结构
+[综合场景](assets/scenes/final_scene.json)展示了图像纹理、运动模糊、玻璃折射和体积散射。右上方的白色球簇由 1,000 个小球组成。
 
+![Final Scene 中的地球贴图、玻璃球和球簇](docs/final_scene-1000spp.png)
+
+## 项目说明
+
+### 项目结构
+
+```text
+include/nearlighter/  C++ 公开头文件
+src/nearlighter/      渲染核心、场景加载与图像读写
+src/main.cpp          CLI 入口
+src/main_gui.cpp      GUI 入口与交互界面
+src/gui/              后台渲染线程
+assets/               示例场景、模型和纹理
+benchmark/            基准场景与数据配置
+scripts/              数据准备、参考图生成和评估脚本
+tests/                CTest 测试用例
+cmake/                CMake 辅助模块
+thirdparty/           第三方库子模块
+docs/                 项目文档与示例图片
 ```
-.
-├── include/nearlighter/  # 项目公开头文件，按功能模块组织
-├── src/                  # 库实现、CLI 和 GUI 入口、预览线程
-├── thirdparty/           # 第三方库子模块及接入说明
-├── assets/               # 运行时场景、纹理与模型资源
-├── benchmark/            # 测评数据与固定 reference
-├── cmake/                # 项目 CMake 辅助模块
-├── scripts/              # 构建、reference 生成与集成评估脚本
-├── tests/                # 确定性 C++ 测试
-└── docs/                 # 实现笔记与渲染结果
-```
 
-## 项目文档
+在其他 CMake 项目中，用 `add_subdirectory` 引入 Nearlighter，链接 `Nearlighter::Nearlighter` 并包含 `<nearlighter/nearlighter.h>`。也可按需使用 [core.h](include/nearlighter/core.h) 和 [io.h](include/nearlighter/io.h)。
 
-- [脚本与 evaluation 说明](scripts/README.md)
-- [Benchmark 数据与场景说明](benchmark/README.md)
-- [单元测试说明](tests/README.md)
-- [VS Code CMake Preset 配置](docs/vscode-cmake.md)
-- [命中、材质、介质与渲染流程](docs/hit-material-medium.md)
-- [路径积分器](docs/path-integrator.md)
-- [渐进渲染与 GUI](docs/progressive-rendering.md)
-- [第三方依赖与构建目标](thirdparty/README.md)
-- [材质与采样接口](docs/material-sampling.md)
-- [渲染实现笔记](docs/note.md)
-- [几何求交笔记](docs/hit-calculation.md)
+### 项目文档
+
+- [渐进渲染与 GUI](docs/progressive-rendering.md) · [路径积分器](docs/path-integrator.md)
+- [几何求交与 BVH](docs/hit-calculation.md) · [命中、材质与介质](docs/hit-material-medium.md) · [材质与采样接口](docs/material-sampling.md)
+- [VS Code 构建配置](docs/vscode-cmake.md) · [第三方依赖](thirdparty/README.md) · [渲染实现笔记](docs/note.md)
 
 ## 参考资料
 
-- [Ray Tracing in One Weekend 系列](https://github.com/RayTracing/raytracing.github.io)
-- [GAMES101 课程](https://games-cn.org/intro-graphics/)
-- [STB 图像库](https://github.com/nothings/stb)
-- [argparse](https://github.com/p-ranav/argparse)
-- [JSON for Modern C++](https://github.com/nlohmann/json)
-- [Dear ImGui](https://github.com/ocornut/imgui) 和 [GLFW](https://github.com/glfw/glfw)
-- Stanford Bunny 由 Greg Turk 和 Marc Levoy 扫描，原始数据来自 [Stanford University Computer Graphics Laboratory](https://graphics.stanford.edu/data/3Dscanrep/)。玻璃兔和 benchmark 均基于 [Morgan McGuire, Computer Graphics Archive, July 2017](https://casual-effects.com/data/) 的封闭版本，分别使用 20000 和 144042 个三角形。详见[模型处理与使用条件](benchmark/README.md#stanford-bunny)。
+- [Ray Tracing in One Weekend 系列](https://github.com/RayTracing/raytracing.github.io) · 路径追踪基础框架与示例场景
+- [GAMES101](https://games-cn.org/intro-graphics/) · 光线追踪与蒙特卡洛积分
+- [Physically Based Rendering 第 4 版](https://pbr-book.org/4ed/Light_Transport_I_Surface_Reflection/A_Better_Path_Tracer) · 直接光估计与多重重要性采样
+- [Cornell University, Program of Computer Graphics](https://bowers.cornell.edu/computer-graphics/data) · Cornell Box 场景数据与参考图
+- [Stanford University Computer Graphics Laboratory](https://graphics.stanford.edu/data/3Dscanrep/) · Greg Turk 与 Marc Levoy 的 Bunny 原始扫描
+- [Morgan McGuire, Computer Graphics Archive（2017 年 7 月）](https://casual-effects.com/data/) · 封闭版 Bunny 网格，详见[模型来源与使用条件](benchmark/README.md#stanford-bunny)
