@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "name": "Stanford Bunny (Official Zippered Reconstruction)",
+  "name": "Stanford Bunny (McGuire, Closed Surface)",
   "render": {
     "resolution": { "width": 256, "height": 256 },
     "samples_per_pixel": 16,
@@ -27,10 +27,14 @@
       "id": "bunny",
       "geometry": {
         "type": "mesh",
-        "path": "../data/stanford_bunny/bun_zipper.ply",
+        "path": "../data/stanford_bunny/mcguire_bunny.ply",
         "generate_normals": true
       },
-      "material": "bunny"
+      "material": "bunny",
+      "transform": [
+        { "type": "scale", "factor": 0.095 },
+        { "type": "translate", "offset": [-0.0018, 0.02801, -0.007] }
+      ]
     },
     {
       "id": "ground",

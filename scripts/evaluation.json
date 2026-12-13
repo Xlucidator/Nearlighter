@@ -79,7 +79,7 @@
         "seed": 0
       },
       "repetitions": 3,
-      "reference": "benchmark/references/stanford_bunny_v1/reference.pfm",
+      "reference": "benchmark/references/stanford_bunny_v2/reference.pfm",
       "metrics": [
         "mse",
         "rmse",

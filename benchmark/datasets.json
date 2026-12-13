@@ -14,17 +14,17 @@
       "terms": "Public-use data; no explicit open-source license is stated on the source page."
     },
     "stanford_bunny": {
-      "repository_url": "https://graphics.stanford.edu/data/3Dscanrep/",
-      "source_url": "https://graphics.stanford.edu/pub/3Dscanrep/bunny.tar.gz",
-      "download_sha256": "a5720bd96d158df403d153381b8411a727a1d73cff2f33dc9b212d6f75455b84",
-      "download_path": "benchmark/data/downloads/stanford_bunny.tar.gz",
-      "archive_member": "bunny/reconstruction/bun_zipper.ply",
-      "mesh_path": "benchmark/data/stanford_bunny/bun_zipper.ply",
-      "mesh_sha256": "b1acc63bece78444aa2e15bdcc72371a201279b98c6f5d4b74c993d02f0566fe",
-      "expected_vertices": 35947,
-      "expected_triangles": 69451,
-      "reference_path": "benchmark/references/stanford_bunny_v1/reference.pfm",
-      "preview_path": "benchmark/references/stanford_bunny_v1/preview.ppm",
+      "repository_url": "https://casual-effects.com/data/",
+      "source_url": "https://casual-effects.com/g3d/data10/research/model/bunny/bunny.zip",
+      "download_sha256": "7082df1052c2a13263e5e83aee2b12af2345e2849592a69bfeebd0dc8cb46ef6",
+      "download_path": "benchmark/data/downloads/mcguire_bunny.zip",
+      "archive_member": "bunny.obj",
+      "mesh_path": "benchmark/data/stanford_bunny/mcguire_bunny.ply",
+      "mesh_sha256": "76019cba05146a86ae513c584b1353fe5f21d69afd3869c2b02204f2923a3711",
+      "expected_vertices": 72023,
+      "expected_triangles": 144042,
+      "reference_path": "benchmark/references/stanford_bunny_v2/reference.pfm",
+      "preview_path": "benchmark/references/stanford_bunny_v2/preview.ppm",
       "reference_render": {
         "width": 256,
         "height": 256,
@@ -33,7 +33,8 @@
         "sampling": "path-mixture",
         "seed": 1
       },
-      "attribution": "Stanford University Computer Graphics Laboratory",
+      "attribution": "Stanford University Computer Graphics Laboratory, Greg Turk and Marc Levoy. Closed OBJ from Morgan McGuire, Computer Graphics Archive, July 2017.",
+      "terms_url": "https://graphics.stanford.edu/data/3Dscanrep/",
       "terms": "Research and free redistribution with acknowledgement; commercial use requires permission."
     }
   }

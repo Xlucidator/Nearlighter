@@ -113,6 +113,7 @@ cornell_smoke      final_scene      cornell_ball    cornell_bunny
 ```bash
 ./build/release/Nearlighter-GUI
 ./build/release/Nearlighter-GUI --scene cornell_ball
+./build/release/Nearlighter-GUI --scene cornell_bunny
 ```
 
 `Nearlighter-GUI` 默认使用 `direct-mis` 连续采样 Cornell Box。可用 `--scene` 打开其他场景，也可以在右侧选择预设或输入 JSON 路径后点击 **Load**。切换采样策略、修改分辨率、最大深度、轮盘起始深度或种子会重新开始采样。
@@ -167,7 +168,7 @@ python3 scripts/evaluate.py --suite full
 python3 scripts/evaluate.py --suite benchmark
 ```
 
-`quick` 用于日常快速检查，`full` 用于较高分辨率检查，`benchmark` 包含官方 Cornell 参考图像与 Stanford Bunny 网格场景。
+`quick` 用于日常快速检查，`full` 用于较高分辨率检查，`benchmark` 包含官方 Cornell 参考图像与 Stanford Bunny 网格场景。Bunny 已改用封闭模型。若本机只有旧版数据，先运行 `python3 scripts/prepare_benchmark.py`，脚本会单独生成 v2 参考图。
 
 参考图像位于 `benchmark/references/`，每次评估的图像、日志和报告写入 `build/evaluation/runs/`。详细选项见 [脚本说明](scripts/README.md)，数据来源与适配限制见 [Benchmark 说明](benchmark/README.md)。
 
@@ -218,3 +219,4 @@ Cornell Box
 - [argparse](https://github.com/p-ranav/argparse)
 - [JSON for Modern C++](https://github.com/nlohmann/json)
 - [Dear ImGui](https://github.com/ocornut/imgui) 和 [GLFW](https://github.com/glfw/glfw)
+- Stanford Bunny 由 Greg Turk 和 Marc Levoy 扫描，原始数据来自 [Stanford University Computer Graphics Laboratory](https://graphics.stanford.edu/data/3Dscanrep/)。玻璃兔和 benchmark 均基于 [Morgan McGuire, Computer Graphics Archive, July 2017](https://casual-effects.com/data/) 的封闭版本，分别使用 20000 和 144042 个三角形。详见[模型处理与使用条件](benchmark/README.md#stanford-bunny)。

@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import struct
 import sys
-import tarfile
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Set
 
 from utils import (
     display_project_path,
@@ -114,62 +115,93 @@ def prepare_cornell(dataset: Dict[str, Any], force: bool) -> None:
     print(f"Preview:    {display_project_path(preview_path)}")
 
 
-def read_ply_counts(path: Path) -> Dict[str, int]:
-    '''Vertex and face counts from the ASCII PLY header.'''
-    counts = {"vertices": 0, "triangles": 0}
-    try:
-        with path.open("rb") as source:
-            while True:
-                line = source.readline()
-                if not line:
-                    raise EvaluationError(
-                        "Stanford Bunny PLY header is incomplete"
-                    )
-                text = line.decode("ascii", errors="strict").strip()
-                if text.startswith("element vertex "):
-                    counts["vertices"] = int(text.rsplit(" ", 1)[1])
-                elif text.startswith("element face "):
-                    counts["triangles"] = int(text.rsplit(" ", 1)[1])
-                elif text == "end_header":
-                    return counts
-    except (OSError, UnicodeError, ValueError) as error:
-        raise EvaluationError(
-            f"Failed to read Stanford Bunny PLY header: {error}"
-        ) from error
+def largest_component(neighbors: List[Set[int]]) -> Set[int]:
+    '''Keep the bunny surface and discard the detached tetrahedron.'''
+    remaining = set(range(len(neighbors)))
+    largest: Set[int] = set()
+    while remaining:
+        seed = remaining.pop()
+        component = {seed}
+        pending = [seed]
+        while pending:
+            found = neighbors[pending.pop()] & remaining
+            remaining.difference_update(found)
+            component.update(found)
+            pending.extend(found)
+        if len(component) > len(largest):
+            largest = component
+    return largest
+
+
+def write_bunny_ply(archive_path: Path, dataset: Dict[str, Any], output: Path) -> None:
+    '''Convert the pinned McGuire OBJ to a closed, position-only triangle mesh.'''
+    vertices = []
+    triangles = []
+    neighbors: List[Set[int]] = []
+    with zipfile.ZipFile(archive_path) as archive:
+        with archive.open(dataset["archive_member"]) as source:
+            for line in source:
+                if line.startswith(b"v "):
+                    x, y, z = map(float, line.split()[1:])
+                    vertices.append((x, y, z))
+                    neighbors.append(set())
+                elif line.startswith(b"f "):
+                    # UV seams and split normals do not split geometric vertices.
+                    a, b, c = (int(token.split(b"/", 1)[0]) - 1 for token in line.split()[1:])
+                    if min(a, b, c) < 0 or max(a, b, c) >= len(vertices):
+                        raise EvaluationError("Bunny OBJ position index out of range")
+                    triangles.append((a, b, c))
+                    for u, v in ((a, b), (b, c), (c, a)):
+                        if u == v or v in neighbors[u]:
+                            raise EvaluationError("Bunny OBJ has a repeated or collapsed edge")
+                        neighbors[u].add(v)
+
+    # A closed, consistently wound surface traverses each edge once in each direction.
+    if any(u not in neighbors[v] for u, row in enumerate(neighbors) for v in row):
+        raise EvaluationError("Bunny OBJ has an open boundary")
+    keep = largest_component(neighbors)
+    indices = {old: new for new, old in enumerate(sorted(keep))}
+    faces = [(indices[a], indices[b], indices[c]) for a, b, c in triangles if a in keep]
+    if (len(indices) != dataset["expected_vertices"] or
+            len(faces) != dataset["expected_triangles"]):
+        raise EvaluationError("Stanford Bunny geometry counts are incorrect")
+
+    # Preserve source vertex and face order so the PLY hash is reproducible.
+    with output.open("wb") as stream:
+        stream.write((
+            "ply\nformat binary_little_endian 1.0\n"
+            f"element vertex {len(indices)}\n"
+            "property float x\nproperty float y\nproperty float z\n"
+            f"element face {len(faces)}\n"
+            "property list uchar int vertex_indices\nend_header\n"
+        ).encode("ascii"))
+        for old in indices:
+            stream.write(struct.pack("<3f", *vertices[old]))
+        for face in faces:
+            stream.write(struct.pack("<B3i", 3, *face))
 
 
 def prepare_bunny_mesh(dataset: Dict[str, Any], force: bool) -> Path:
-    '''Official Stanford archive extraction and geometry validation.'''
+    '''Verify both the upstream archive and the derived mesh, including cached files.'''
     archive_path = download(dataset, force)
     mesh_path = resolve_project_path(dataset["mesh_path"])
     if not mesh_path.is_file() or force:
         mesh_path.parent.mkdir(parents=True, exist_ok=True)
         temporary = mesh_path.with_name(mesh_path.name + ".tmp")
         try:
-            with tarfile.open(archive_path, "r:gz") as archive:
-                member = archive.getmember(dataset["archive_member"])
-                source = archive.extractfile(member)
-                if source is None:
-                    raise EvaluationError(
-                        "Stanford Bunny archive member is not a file"
-                    )
-                with temporary.open("wb") as output:
-                    shutil.copyfileobj(source, output)
-        except (OSError, KeyError, tarfile.TarError) as error:
+            write_bunny_ply(archive_path, dataset, temporary)
+            if sha256(temporary) != dataset["mesh_sha256"]:
+                raise EvaluationError("Converted Stanford Bunny failed SHA-256 validation")
+            temporary.replace(mesh_path)
+        except (OSError, KeyError, ValueError, zipfile.BadZipFile) as error:
+            raise EvaluationError(f"Failed to convert Stanford Bunny: {error}") from error
+        finally:
             temporary.unlink(missing_ok=True)
-            raise EvaluationError(f"Failed to extract Stanford Bunny: {error}") from error
-        if sha256(temporary) != dataset["mesh_sha256"]:
-            temporary.unlink(missing_ok=True)
-            raise EvaluationError("Extracted Stanford Bunny failed SHA-256 validation")
-        temporary.replace(mesh_path)
-
-    counts = read_ply_counts(mesh_path)
-    if (counts["vertices"] != dataset["expected_vertices"] or
-            counts["triangles"] != dataset["expected_triangles"]):
-        raise EvaluationError("Stanford Bunny geometry counts are incorrect")
+    elif sha256(mesh_path) != dataset["mesh_sha256"]:
+        raise EvaluationError("Cached Stanford Bunny failed SHA-256 validation. Rerun with --force.")
     print(
         f"Stanford Bunny: {display_project_path(mesh_path)} "
-        f"({counts['vertices']} vertices, {counts['triangles']} triangles)"
+        f"({dataset['expected_vertices']} vertices, {dataset['expected_triangles']} triangles)"
     )
     return mesh_path
 
@@ -182,11 +214,19 @@ def prepare_bunny_reference(
     dataset: Dict[str, Any], mesh_path: Path, force: bool,
     skip_build: bool
 ) -> None:
-    '''High-SPP Nearlighter regression baseline for the official Mesh.'''
+    '''High-SPP Nearlighter regression baseline for the closed bunny.'''
     reference_path = resolve_project_path(dataset["reference_path"])
     preview_path = resolve_project_path(dataset["preview_path"])
     settings = validate_render_settings(dataset["reference_render"])
+    manifest_path = reference_path.parent / "manifest.json"
+    scene_hash = sha256(BUNNY_SCENE)
     if reference_path.is_file() and preview_path.is_file() and not force:
+        manifest = load_json(manifest_path)
+        if (manifest.get("scene_sha256") != scene_hash or
+                manifest.get("source_mesh", {}).get("sha256") != dataset["mesh_sha256"] or
+                manifest.get("render_settings") != settings or
+                manifest.get("image", {}).get("sha256") != sha256(reference_path)):
+            raise EvaluationError("Cached Bunny reference does not match its inputs. Rerun with --force.")
         reference = read_pfm(reference_path)
         if (reference.width != settings["width"] or
                 reference.height != settings["height"]):
@@ -217,18 +257,24 @@ def prepare_bunny_reference(
     temporary_reference.replace(reference_path)
     temporary_preview.replace(preview_path)
     write_json(
-        reference_path.parent / "manifest.json",
+        manifest_path,
         {
             "schema_version": 1,
             "reference_id": reference_path.parent.name,
             "reference_kind": "nearlighter_regression_baseline",
             "created_at": utc_text(),
             "scene": display_project_path(BUNNY_SCENE),
+            "scene_sha256": scene_hash,
             "source_mesh": {
                 "path": display_project_path(mesh_path),
                 "sha256": sha256(mesh_path),
+                "url": dataset["source_url"],
+                "download_sha256": dataset["download_sha256"],
+                "archive_member": dataset["archive_member"],
+                "conversion": "Largest closed OBJ component, position indices only, binary little-endian PLY",
                 "attribution": dataset["attribution"],
                 "terms": dataset["terms"],
+                "terms_url": dataset["terms_url"],
             },
             "render_settings": settings,
             "image": {
@@ -247,7 +293,7 @@ def prepare_bunny_reference(
 def parse_arguments() -> argparse.Namespace:
     '''Benchmark preparation options.'''
     parser = argparse.ArgumentParser(
-        description="Download official benchmark data and prepare references."
+        description="Download benchmark data and prepare references."
     )
     parser.add_argument(
         "--skip-bunny-reference", action="store_true",

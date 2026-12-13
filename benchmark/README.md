@@ -5,13 +5,13 @@
 ## 使用方式
 
 ```bash
-# 下载并校验官方数据，同时生成 Bunny 回归 reference
+# 下载并校验 Cornell GT 和封闭 Bunny，同时生成 Bunny 回归 reference
 python3 scripts/prepare_benchmark.py
 
 # 数据已准备后，运行官方/标准工作负载 suite
 python3 scripts/evaluate.py --suite benchmark
 
-# 只准备官方 Cornell GT 和 Bunny Mesh，不生成 Bunny reference
+# 只准备官方 Cornell GT 和 Bunny 网格，跳过 Bunny 参考图
 python3 scripts/prepare_benchmark.py --skip-bunny-reference
 
 # 查看完整参数
@@ -19,7 +19,7 @@ python3 scripts/prepare_benchmark.py --help
 python3 scripts/evaluate.py --help
 ```
 
-网络访问只发生在 `prepare_benchmark.py` 的显式调用中。下载文件与解包文件均按 [`datasets.json`](datasets.json) 中的 SHA-256 或元素数量校验。
+网络访问只发生在 `prepare_benchmark.py` 的显式调用中。下载文件和生成的 Bunny 网格均按 [`datasets.json`](datasets.json) 中的 SHA-256 校验。
 该脚本准备 benchmark suite，不生成 quick/full 使用的 RTIOW reference。
 三套 suite 的首次完整执行顺序见 [scripts/README.md](../scripts/README.md#首次完整验证)。
 
@@ -62,19 +62,30 @@ k = dot(result, reference) / dot(result, result)
 
 ## Stanford Bunny
 
-### 数据来源
+### 来源与使用条件
 
-- Mesh 使用 [Stanford 3D Scanning Repository](https://graphics.stanford.edu/data/3Dscanrep/) 的官方 zippered reconstruction：`35,947` 个顶点、`69,451` 个三角形。
-- 使用归档内的 ASCII PLY，保留原始顶点和连接关系；SHA-256 与元素数量均在准备阶段验证。
-- 数据需注明 Stanford University Computer Graphics Laboratory 来源；可用于研究和带署名的免费再分发，商业使用需取得许可。以官方 repository 的最新说明为准。
+原始扫描来自 Greg Turk 和 Marc Levoy，Stanford University Computer Graphics Laboratory。[Stanford 的说明](https://www-graphics.stanford.edu/software/scanview/models/bunny.html)记载了经典 `bun_zipper.ply` 的 5 个开口。开口会让光路漏过实体玻璃的介质边界。
 
-### Nearlighter 适配
+本项目采用 [Morgan McGuire, Computer Graphics Archive, July 2017](https://casual-effects.com/data/) 的 [Stanford Bunny ZIP](https://casual-effects.com/g3d/data10/research/model/bunny/bunny.zip)，档案条目更新于 2017-08-06。该条目标注 Stanford Scan，使用和分发请遵守 [Stanford 的署名与使用条件](https://graphics.stanford.edu/data/3Dscanrep/)。研究使用和免费再分发应保留来源，商业使用需另获许可。
 
-- PLY 不含顶点法线，加载后用相邻三角形的面积加权法线生成平滑法线。
-- 场景中的地面、相机、材质和面光源是 Nearlighter 的固定 benchmark fixture，不属于 Stanford 数据集。
-- 场景形成两级加速结构：Scene 构造的顶层 BVH 管理对象，Mesh 内部 BVH 管理三角形。
-- reference 由 Nearlighter 以固定场景、`256 × 256`、`256 SPP`、深度 `12`、seed `1` 显式生成。它只用于检测历史回归，不是 Stanford 提供的 GT，也不能独立证明渲染正确。
-- evaluation 使用独立 seed、`16 SPP`，并重复三次。三次线性结果哈希必须一致；加载、准备、积分和吞吐量报告最小值、中位数与最大值。
+### 两套模型
+
+| 场景 | 网格 | 位置顶点 | 三角形 | 获取方式 |
+| --- | --- | ---: | ---: | --- |
+| [Cornell 玻璃兔](../assets/scenes/cornell_bunny.json) | [bunny.obj](../assets/models/bunny.obj) | 10002 | 20000 | 随项目提供 |
+| [Stanford Bunny v2](scenes/stanford_bunny.json) | `data/stanford_bunny/mcguire_bunny.ply` | 72023 | 144042 | 运行准备脚本 |
+
+压缩包内的 OBJ 实测包含 72027 个位置顶点和 144046 个三角形。两套模型都采用最大的连通分量，去掉了独立的 4 面四面体。面按位置索引连接，忽略分开的纹理和法线索引。加载后由 Nearlighter 根据相邻面的面积加权生成平滑法线。
+
+展示版用 PyMeshLab 2025.7.post1 的二次误差边折叠将主体简化到 20000 面，启用 `preservetopology` 和 `preservenormal`，`qualitythr` 为 0.5。简化工具只用于制作随库发布的 OBJ。两个版本均检查了边界、绕序、非流形边和顶点以及自交。
+
+benchmark 保留主体顶点和三角形的原始顺序，以小端二进制 PLY 保存位置和面索引。场景沿用原有漫反射材质、地面、相机和面光源，通过实例变换适配模型的单位和原点。
+
+### v2 参考图
+
+运行 `python3 scripts/prepare_benchmark.py` 即可从 v1 迁移，无需 `--force`。旧 PLY 和 `stanford_bunny_v1` 目录会保留。v2 的网格、面数和变换已变化，质量与性能指标应在同一版本内比较。
+
+Nearlighter 用 `256 × 256`、`256 SPP`、深度 `12`、`path-mixture`、seed `1` 生成 `references/stanford_bunny_v2/reference.pfm`。这张图只用于本项目的渲染回归。评估默认用 `direct-mis`、seed `0` 和 `16 SPP` 重复三次，三次线性图像的哈希必须相同。
 
 ## Mesh 支持范围
 

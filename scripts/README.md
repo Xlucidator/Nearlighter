@@ -255,10 +255,10 @@ less "$RUN_DIR/logs/ctest.log"
 ### 使用方式
 
 ```bash
-# 完整准备：Cornell 官方 GT、Stanford Bunny Mesh 和 Bunny reference
+# 准备 Cornell 官方 GT、封闭 Bunny 网格和 v2 参考图
 python3 scripts/prepare_benchmark.py
 
-# 只准备官方数据，不生成自有 Bunny reference
+# 只准备 Cornell GT 和 Bunny 网格，跳过 Bunny 参考图
 python3 scripts/prepare_benchmark.py --skip-bunny-reference
 
 # 复用现有 Release executable 生成 Bunny reference
@@ -273,11 +273,11 @@ python3 scripts/prepare_benchmark.py --help
 
 ### 实现逻辑
 
-脚本只在被显式调用时访问网络。Cornell RGBE 和 Stanford archive 首先下载到临时文件，SHA-256 正确后才替换缓存；Bunny 只提取指定 PLY member，并验证 PLY 的顶点数与三角形数。
+脚本只在被显式调用时访问网络。Cornell RGBE 和 McGuire 的 Bunny ZIP 先下载到临时文件，SHA-256 正确后才替换缓存。Bunny 转换只用 Python 标准库，读取指定 OBJ 的位置和三角形，检查每条边是否恰好有两次相反方向的引用，再提取最大连通分量。输出的小端二进制 PLY 会校验顶点数、面数与 SHA-256，复用缓存时也检查文件哈希。
 
 Cornell RGBE 被解码为线性 PFM，同时生成 gamma 2.2 的显示用 `preview.ppm`。
 已有 PFM 缺少预览时，只补生成预览。
-Bunny 使用官方 Mesh 与固定 Nearlighter fixture 生成高 SPP 回归 reference。每个 reference 目录写入独立 manifest，记录来源、哈希、设置和 reference 类型。具体适配和限制见 [benchmark/README.md](../benchmark/README.md)。
+Bunny 使用封闭网格和固定场景生成 `stanford_bunny_v2` 高 SPP 回归图，保留历史 v1 文件。复用已有参考图时核对 manifest 中的场景、网格、渲染设置和图像哈希。具体来源与适配见 [benchmark/README.md](../benchmark/README.md#stanford-bunny)。
 
 ## Reference 生成（`generate_reference.py`）
 
@@ -319,5 +319,5 @@ reference 和 preview 写入各自指定路径，构建与渲染日志写入 out
 ## 路径采样策略
 
 评估配置的 `render.sampling` 和 reference 脚本的 `--sampling` 接受相同的预设。
-可选值为 `path-scattering`、`path-mixture`、`direct-nee`、`direct-mis`，省略时使用 `direct-mis`。为复现现有参考图，本文开头的 Cornell v2 生成命令和 [Bunny v1 配置](../benchmark/datasets.json) 显式指定 `path-mixture`。
+可选值为 `path-scattering`、`path-mixture`、`direct-nee`、`direct-mis`，省略时使用 `direct-mis`。本文开头的 Cornell v2 生成命令和 [Bunny v2 配置](../benchmark/datasets.json) 显式指定 `path-mixture`。
 四种预设都支持均匀介质散射。[各预设的采样方式](../docs/path-integrator.md#采样预设)
