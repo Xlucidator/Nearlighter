@@ -30,6 +30,7 @@
         "height": 256,
         "samples_per_pixel": 256,
         "max_depth": 12,
+        "sampling": "path-mixture",
         "seed": 1
       },
       "attribution": "Stanford University Computer Graphics Laboratory",

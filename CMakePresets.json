@@ -13,6 +13,7 @@
       "binaryDir": "${sourceDir}/build/debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "NEARLIGHTER_BUILD_GUI": "ON",
         "BUILD_TESTING": "ON"
       }
     },
@@ -23,6 +24,7 @@
       "binaryDir": "${sourceDir}/build/release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "NEARLIGHTER_BUILD_GUI": "ON",
         "BUILD_TESTING": "ON"
       }
     }

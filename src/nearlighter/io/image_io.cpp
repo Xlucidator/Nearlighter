@@ -21,13 +21,6 @@ float srgbToLinear(float value) {
     return std::pow((value + 0.055f) / 1.055f, 2.4f);
 }
 
-int encodeChannel(float linear_value, float inverse_gamma) {
-    if (!std::isfinite(linear_value)) linear_value = 0.0f;
-    const float clamped = std::clamp(linear_value, 0.0f, 1.0f);
-    const float encoded = std::pow(clamped, inverse_gamma);
-    return static_cast<int>(std::clamp(encoded, 0.0f, 0.999f) * 256.0f);
-}
-
 bool isLittleEndian() {
     const std::uint16_t value = 1;
     return *reinterpret_cast<const unsigned char*>(&value) == 1;
@@ -97,6 +90,13 @@ Image loadImage(const std::filesystem::path& path,
 // PPM Output
 // ==================================================
 
+int encodeDisplayChannel(float linear_value, float inverse_gamma) {
+    if (!std::isfinite(linear_value)) linear_value = 0.0f;
+    const float clamped = std::clamp(linear_value, 0.0f, 1.0f);
+    const float encoded = std::pow(clamped, inverse_gamma);
+    return static_cast<int>(std::clamp(encoded, 0.0f, 0.999f) * 256.0f);
+}
+
 void PPMWriter::write(const Image& image) {
     if (finished_) {
         throw std::logic_error("Cannot write to a finished PPM output");
@@ -158,9 +158,9 @@ void PPMWriter::writeRow(const Image& image, int row) {
     for (int column = 0; column < width_; ++column) {
         const Color& color =
             image.pixels()[row_offset + static_cast<std::size_t>(column)];
-        output_ << encodeChannel(color.x(), inverse_gamma_) << ' '
-                << encodeChannel(color.y(), inverse_gamma_) << ' '
-                << encodeChannel(color.z(), inverse_gamma_) << '\n';
+        output_ << encodeDisplayChannel(color.x(), inverse_gamma_) << ' '
+                << encodeDisplayChannel(color.y(), inverse_gamma_) << ' '
+                << encodeDisplayChannel(color.z(), inverse_gamma_) << '\n';
     }
 
     if (!output_) {

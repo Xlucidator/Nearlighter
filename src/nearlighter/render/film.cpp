@@ -1,5 +1,6 @@
 #include <nearlighter/render/film.h>
 
+#include <cmath>
 #include <stdexcept>
 
 namespace {
@@ -35,13 +36,17 @@ Film::Film(int width, int height, FilmAOV aovs)
         variance_.emplace(width, height);
         beauty_m2_.emplace(width, height);
     }
+    if (hasAOV(enabled_aovs_, FilmAOV::StandardError)) {
+        standard_error_.emplace(width, height);
+        luminance_moments_.resize(sample_counts_.size());
+    }
 }
 
 /**
  * @par Implementation
- * Beauty variance uses Welford's online update, avoiding cancellation from
- * subtracting two accumulated squared terms. The other layers only require a
- * running mean and therefore share the new sample count as their weight.
+ * Welford's update accumulates squared deviations for RGB and luminance.
+ * Project each path to luminance before computing variance so that
+ * correlations between its color channels contribute to the standard error.
  */
 void Film::addSample(int x, int y, const FilmSample& sample) {
     const std::size_t pixel_index = index(x, y);
@@ -58,6 +63,18 @@ void Film::addSample(int x, int y, const FilmSample& sample) {
         variance_->at(x, y) = count > 1
                                   ? m2 / static_cast<float>(count - 1)
                                   : Color();
+    }
+    if (hasAOV(enabled_aovs_, FilmAOV::StandardError)) {
+        const Color& rgb = sample.beauty;
+        const double luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        auto& moments = luminance_moments_[pixel_index];
+        const double delta_y = luminance - moments.mean;
+        moments.mean += delta_y / count;
+        moments.m2 += delta_y * (luminance - moments.mean);
+        if (count > 1) {
+            const float error = static_cast<float>(std::sqrt(moments.m2 / (count - 1) / count));
+            standard_error_->at(x, y) = Color(error, error, error);
+        }
     }
 
     if (hasAOV(enabled_aovs_, FilmAOV::Emission)) {
@@ -92,6 +109,11 @@ const Image& Film::indirect() const {
 const Image& Film::variance() const {
     if (!variance_) throw std::logic_error("Film variance AOV is disabled");
     return *variance_;
+}
+
+const Image& Film::standardError() const {
+    if (!standard_error_) throw std::logic_error("Film standard error AOV is disabled");
+    return *standard_error_;
 }
 
 std::uint64_t Film::sampleCountAt(int x, int y) const {

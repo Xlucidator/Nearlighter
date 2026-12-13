@@ -12,7 +12,7 @@ class Scene;
  *
  * Lifetime and ownership:
  * - The caller keeps Scene alive until integration returns.
- * - Renderer owns the prepared camera and light selector for this job.
+ * - RenderSession owns the prepared camera and light selector for this job.
  * - Context borrows all inputs; it copies neither Scene nor settings.
  */
 class RenderContext {

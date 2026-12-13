@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 
 namespace {
 
@@ -139,11 +140,86 @@ void testRenderer(nearlighter::test::Context& context) {
                         "changing the render seed should change sampled pixels");
 }
 
+void testProgressiveRendering(nearlighter::test::Context& context) {
+    RenderSettings settings;
+    settings.image_width = 13;
+    settings.image_height = 11;
+    settings.seed = 321;
+    settings.aovs = FilmAOV::All;
+    settings.path.max_depth = 6;
+    settings.path.russian_roulette_start_depth = 2;
+
+    const auto light = std::make_shared<Primitive>(
+        std::make_shared<Sphere>(Point3f(0.7f, 0.7f, -1.5f), 0.35f),
+        std::make_shared<Emissive>(Color(3, 2, 1)));
+    LinearAggregate world(light);
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Sphere>(Point3f(0, 0, -2), 0.7f),
+        std::make_shared<Lambertian>(Color(0.6f, 0.8f, 0.7f))));
+    world.add(std::make_shared<Primitive>(
+        std::make_shared<Quad>(Point3f(-4, -0.7f, -5), Vec3f(8, 0, 0), Vec3f(0, 0, 6)),
+        std::make_shared<Lambertian>(Color(0.8f, 0.7f, 0.6f))));
+    const Scene scene("progressive", Camera(), settings, Color(0.2f, 0.3f, 0.4f), world, {light});
+
+    for (auto mode : {PathSamplingMode::PathScattering, PathSamplingMode::PathMixture,
+                      PathSamplingMode::DirectNEE, PathSamplingMode::DirectMIS}) {
+        settings.path.sampling = mode;
+        settings.samples_per_pixel = 1;
+        auto session = Renderer(settings).start(scene);
+        session.renderPass(3);
+        context.expectTrue(session.completedSPP() == 0 && session.completedRows() == 3 &&
+                               session.stats().counters.sample_count == 39 &&
+                               session.film().sampleCountAt(12, 2) == 1 &&
+                               session.film().sampleCountAt(0, 3) == 0,
+                           "a partial pass reports only rows actually sampled");
+        bool rejected = false;
+        try {
+            session.renderPass(0);
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        context.expectTrue(rejected, "zero row budget must not stall a render loop");
+
+        session.renderPass();
+        for (int target : {1, 4, 16}) {
+            for (int pass = static_cast<int>(session.completedSPP()); pass < target; ++pass) {
+                session.renderPass(4);
+                session.renderPass(4);
+                session.renderPass(4);
+            }
+            settings.samples_per_pixel = target;
+            const auto reference = Renderer(settings).render(scene);
+            const auto& film = session.film();
+            const auto& a = session.stats().counters;
+            const auto& b = reference.stats.counters;
+            context.expectTrue(session.completedSPP() == static_cast<std::uint64_t>(target) &&
+                                   session.completedRows() == 0 && a.sample_count == b.sample_count &&
+                                   a.camera_rays == b.camera_rays && a.continuation_rays == b.continuation_rays &&
+                                   a.shadow_rays == b.shadow_rays && a.path_length_sum == b.path_length_sum &&
+                                   a.surface_interactions == b.surface_interactions &&
+                                   a.medium_interactions == b.medium_interactions &&
+                                   a.max_depth_terminations == b.max_depth_terminations &&
+                                   a.russian_roulette_terminations == b.russian_roulette_terminations &&
+                                   a.invalid_pdf_terminations == b.invalid_pdf_terminations &&
+                                   a.invalid_contributions == b.invalid_contributions,
+                               "partial passes preserve all path counts at each SPP target");
+            context.expectTrue(imagesEqual(film.beauty(), reference.image()) &&
+                                   imagesEqual(film.emission(), reference.film.emission()) &&
+                                   imagesEqual(film.direct(), reference.film.direct()) &&
+                                   imagesEqual(film.indirect(), reference.film.indirect()) &&
+                                   imagesEqual(film.variance(), reference.film.variance()) &&
+                                   imagesEqual(film.standardError(), reference.film.standardError()),
+                               "resuming a partial pass reproduces every synchronous Film layer exactly");
+        }
+    }
+}
+
 void testPathIntegrator(nearlighter::test::Context& context) {
     const Scene scene = makePathScene();
     RenderSettings settings = scene.defaultRenderSettings();
 
-    settings.path.sampling = PathSamplingMode::DirectMIS;
+    context.expectTrue(settings.path.sampling == PathSamplingMode::DirectMIS,
+                       "default render settings should select direct MIS");
     settings.aovs = FilmAOV::All;
 
     const RenderResult first = Renderer(settings).render(scene);
@@ -467,6 +543,7 @@ void testEstimatorMeans(nearlighter::test::Context& context) {
 int main() {
     nearlighter::test::Context context;
     testRenderer(context);
+    testProgressiveRendering(context);
     testPathIntegrator(context);
     testShadowEndpoint(context);
     testTwoBounceMIS(context);

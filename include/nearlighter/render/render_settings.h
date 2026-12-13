@@ -15,7 +15,7 @@ struct PathIntegratorOptions {
     int max_depth = 8;
     // Zero disables roulette; positive values count completed scattering events.
     int russian_roulette_start_depth = 0;
-    PathSamplingMode sampling = PathSamplingMode::PathMixture;
+    PathSamplingMode sampling = PathSamplingMode::DirectMIS;
 
     bool usesNEE() const {
         return sampling == PathSamplingMode::DirectNEE || sampling == PathSamplingMode::DirectMIS;
@@ -31,7 +31,7 @@ struct RenderSettings {
     // Beauty is always available; this mask selects additional in-memory layers.
     FilmAOV aovs = FilmAOV::Beauty;
 
-    // Exact number of independent primary paths evaluated for every pixel.
+    // Synchronous render budget. Progressive callers decide when to stop.
     int samples_per_pixel = 16;
 
     PathIntegratorOptions path;

@@ -72,6 +72,39 @@ void testFilmAccumulation(nearlighter::test::Context& context) {
         "Film should reject access to an unallocated optional AOV");
 }
 
+void testLuminanceStandardError(nearlighter::test::Context& context) {
+    Film film(2, 1, FilmAOV::StandardError);
+    film.addBeautySample(0, 0, Color(1, 0, 0));
+    context.expectVecNear(film.standardError().at(0, 0), Color(), 0,
+                          "a single sample has no standard error estimate");
+
+    // The two pixels have identical RGB variances but opposite R/G correlations.
+    film.addBeautySample(0, 0, Color(0, 1, 0));
+    film.addBeautySample(1, 0, Color(1, 1, 0));
+    film.addBeautySample(1, 0, Color());
+    const float opposite = (0.7152f - 0.2126f) / 2;
+    const float together = (0.7152f + 0.2126f) / 2;
+    context.expectVecNear(film.standardError().at(0, 0), Color(opposite, opposite, opposite),
+                          kTolerance, "standard error includes negative channel covariance");
+    context.expectVecNear(film.standardError().at(1, 0), Color(together, together, together),
+                          kTolerance, "standard error includes positive channel covariance");
+
+    film.addBeautySample(1, 0, Color(0.5f, 0.5f, 0));
+    context.expectNear(film.standardError().at(1, 0).x(), together / std::sqrt(3.0f), kTolerance,
+                       "the standard error uses the updated per-pixel count");
+    context.expectNear(film.standardError().at(0, 0).x(), opposite, kTolerance,
+                       "adding samples to a neighbor preserves the earlier estimate");
+
+    Film variance_only(1, 1, FilmAOV::Variance);
+    bool rejected = false;
+    try {
+        (void)variance_only.standardError();
+    } catch (const std::logic_error&) {
+        rejected = true;
+    }
+    context.expectTrue(rejected, "RGB variance alone does not enable standard error");
+}
+
 SurfaceRecord makeReferenceRecord(
     const Primitive& primitive, Sampler& sampler) {
     const Ray ray(Point3f(0.0f, 0.0f, 3.0f), Vec3f(0.0f, 0.0f, -1.0f));
@@ -192,6 +225,7 @@ void testLightSampling(nearlighter::test::Context& context) {
 int main() {
     nearlighter::test::Context context;
     testFilmAccumulation(context);
+    testLuminanceStandardError(context);
     testLightSampling(context);
     return context.finish("render core tests");
 }

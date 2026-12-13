@@ -16,8 +16,9 @@ enum class FilmAOV : std::uint32_t {
     Direct = 1U << 2U,
     Indirect = 1U << 3U,
     Variance = 1U << 4U,
+    StandardError = 1U << 5U,
     All = (1U << 0U) | (1U << 1U) | (1U << 2U) | (1U << 3U) |
-          (1U << 4U),
+          (1U << 4U) | (1U << 5U),
 };
 
 constexpr FilmAOV operator|(FilmAOV left, FilmAOV right) {
@@ -53,9 +54,9 @@ struct FilmSample {
 /**
  * Accumulates typed render outputs and per-pixel sample statistics.
  *
- * Every exposed color layer stores the arithmetic mean of all samples added
- * to that pixel. Sample variance is the unbiased component-wise beauty
- * variance and is black until at least two samples are present.
+ * Radiance layers store per-pixel means. Variance stores the unbiased RGB
+ * sample variance of beauty. Standard error estimates the uncertainty of
+ * mean beauty luminance in grayscale. Both statistics are black below 2 SPP.
  */
 class Film {
 public:
@@ -83,12 +84,18 @@ public:
     const Image& direct() const;
     const Image& indirect() const;
     const Image& variance() const;
+    const Image& standardError() const;
     /** @} */
 
     /** Returns the exact number of primary samples accumulated at a pixel. */
     std::uint64_t sampleCountAt(int x, int y) const;
 
 private:
+    struct LuminanceMoments {
+        double mean = 0.0;
+        double m2 = 0.0;
+    };
+
     std::size_t index(int x, int y) const;
 
     FilmAOV enabled_aovs_ = FilmAOV::All;
@@ -102,6 +109,8 @@ private:
     std::optional<Image> indirect_sum_;
     std::optional<Image> variance_;
     std::optional<Image> beauty_m2_;
+    std::optional<Image> standard_error_;
+    std::vector<LuminanceMoments> luminance_moments_;
     std::vector<std::uint64_t> sample_counts_;
 };
 

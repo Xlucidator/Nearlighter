@@ -88,7 +88,7 @@ python3 scripts/evaluate.py --help
 参数语义：
 
 - `--suite <name>`：选择 `evaluation.json` 中的 suite，默认 `quick`。
-- `--skip-build`：不重新配置和构建，复用配置目录中的 `Nearlighter`。
+- `--skip-build` 复用配置目录中的 `Nearlighter-CLI`，跳过配置和构建。
 - `--skip-tests`：不执行 evaluation 前置 CTest；不影响是否构建。
 
 当前 suite 定位：
@@ -319,5 +319,5 @@ reference 和 preview 写入各自指定路径，构建与渲染日志写入 out
 ## 路径采样策略
 
 评估配置的 `render.sampling` 和 reference 脚本的 `--sampling` 接受相同的预设。
-可选值为 `path-scattering`、`path-mixture`、`direct-nee`、`direct-mis`，默认使用 `path-mixture`。
+可选值为 `path-scattering`、`path-mixture`、`direct-nee`、`direct-mis`，省略时使用 `direct-mis`。为复现现有参考图，本文开头的 Cornell v2 生成命令和 [Bunny v1 配置](../benchmark/datasets.json) 显式指定 `path-mixture`。
 四种预设都支持均匀介质散射。[各预设的采样方式](../docs/path-integrator.md#采样预设)

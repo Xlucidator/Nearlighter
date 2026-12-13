@@ -5,6 +5,7 @@ project(Nearlighter
     LANGUAGES CXX
 )
 
+option(NEARLIGHTER_BUILD_GUI "Build the interactive OpenGL preview" OFF)
 
 # =============================================================
 # 1. Basic Settings
@@ -90,6 +91,33 @@ set(JSON_BuildTests OFF CACHE INTERNAL "Disable nlohmann/json tests")
 set(JSON_Install OFF CACHE INTERNAL "Disable nlohmann/json install rules")
 add_subdirectory(thirdparty/json)
 
+if(NEARLIGHTER_BUILD_GUI)
+    find_package(OpenGL REQUIRED)
+    find_package(Threads REQUIRED)
+
+    # --- GLFW (version: 3.4.0, branch: master, tag: 3.4, commit: 7b6aead9fb88) ---
+    # Prefer X11 by default on Linux, including WSLg.
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "Build GLFW's Wayland backend")
+    set(GLFW_BUILD_DOCS OFF)
+    set(GLFW_INSTALL OFF)
+    add_subdirectory(thirdparty/glfw EXCLUDE_FROM_ALL)
+
+    # --- Dear ImGui (version: 1.93.1, branch: master, tag: v1.93.1, commit: 1ddd7ee13d12) ---
+    # This release has no top-level CMakeLists.txt. Build the core, std::string
+    # helpers and the two selected backends. OpenGL 3 includes its own loader.
+    add_library(nearlighter_imgui STATIC
+        thirdparty/imgui/imgui.cpp
+        thirdparty/imgui/imgui_draw.cpp
+        thirdparty/imgui/imgui_tables.cpp
+        thirdparty/imgui/imgui_widgets.cpp
+        thirdparty/imgui/misc/cpp/imgui_stdlib.cpp
+        thirdparty/imgui/backends/imgui_impl_glfw.cpp
+        thirdparty/imgui/backends/imgui_impl_opengl3.cpp
+    )
+    target_include_directories(nearlighter_imgui PUBLIC thirdparty/imgui)
+    target_link_libraries(nearlighter_imgui PUBLIC glfw OpenGL::GL PRIVATE ${CMAKE_DL_LIBS})
+endif()
+
 
 # =============================================================
 # 3. Source Code Organization
@@ -162,7 +190,7 @@ target_set_output_directory(
     nearlighter_core ARCHIVE "${CMAKE_BINARY_DIR}/lib"
 )
 
-# Core sources are compiled once and shared by the CLI and test executables.
+# Core sources are compiled once and shared by applications and tests.
 # Third-party details remain private unless a public header requires them.
 target_include_directories(nearlighter_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
@@ -217,24 +245,34 @@ add_library(Nearlighter::Nearlighter ALIAS nearlighter_sdk)
 
 # --- CLI Version ---
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp")
-    add_executable(Nearlighter
+    add_executable(Nearlighter-CLI
         src/main.cpp
     )
 
-    target_link_libraries(Nearlighter PRIVATE
+    target_link_libraries(Nearlighter-CLI PRIVATE
         argparse::argparse
         Nearlighter::Nearlighter
     )
 
     target_set_output_directory(
-        Nearlighter RUNTIME "${CMAKE_BINARY_DIR}"
+        Nearlighter-CLI RUNTIME "${CMAKE_BINARY_DIR}"
     )
-    target_apply_build_options(Nearlighter ${NEARLIGHTER_BUILD_OPTIONS})
-    message(STATUS "Target [Nearlighter] configured.")
+    target_apply_build_options(Nearlighter-CLI ${NEARLIGHTER_BUILD_OPTIONS})
+    add_custom_target(cli DEPENDS Nearlighter-CLI)
+    message(STATUS "Target [Nearlighter-CLI] configured.")
 endif()
 
 # --- GUI Version ---
-# TODO
+if(NEARLIGHTER_BUILD_GUI)
+    add_executable(Nearlighter-GUI src/main_gui.cpp src/gui/render_worker.cpp)
+    target_link_libraries(Nearlighter-GUI PRIVATE
+        Nearlighter::Nearlighter nearlighter_imgui Threads::Threads
+    )
+    target_set_output_directory(Nearlighter-GUI RUNTIME "${CMAKE_BINARY_DIR}")
+    target_apply_build_options(Nearlighter-GUI ${NEARLIGHTER_BUILD_OPTIONS})
+    add_custom_target(gui DEPENDS Nearlighter-GUI)
+    message(STATUS "Target [Nearlighter-GUI] configured.")
+endif()
 
 # =============================================================
 # 5. Unit Tests
@@ -386,6 +424,18 @@ if(BUILD_TESTING)
         COMMAND nearlighter_renderer_smoke_tests
     )
 
+    # --- GUI render thread, no window or OpenGL context needed ---
+    if(NEARLIGHTER_BUILD_GUI)
+        add_executable(nearlighter_render_worker_tests tests/render_worker_tests.cpp src/gui/render_worker.cpp)
+        target_include_directories(nearlighter_render_worker_tests PRIVATE src)
+        target_link_libraries(nearlighter_render_worker_tests PRIVATE nearlighter_core Threads::Threads)
+        target_apply_build_options(nearlighter_render_worker_tests ${NEARLIGHTER_BUILD_OPTIONS})
+        target_set_output_directory(nearlighter_render_worker_tests RUNTIME
+            "${NEARLIGHTER_TEST_RUNTIME_DIRECTORY}")
+        add_test(NAME nearlighter.render_worker COMMAND nearlighter_render_worker_tests)
+        set_tests_properties(nearlighter.render_worker PROPERTIES TIMEOUT 10)
+    endif()
+
     # --- Scene I/O Contracts ---
     add_executable(nearlighter_scene_loader_tests tests/scene_loader_tests.cpp)
     target_link_libraries(nearlighter_scene_loader_tests PRIVATE nearlighter_io)
@@ -440,7 +490,7 @@ endif()
 # 6. Runtime Assets
 # =============================================================
 
-if(TARGET Nearlighter)
+if(TARGET Nearlighter-CLI OR TARGET Nearlighter-GUI)
     link_or_copy_directory(
         "${CMAKE_CURRENT_SOURCE_DIR}/assets"
         "${CMAKE_BINARY_DIR}/assets"

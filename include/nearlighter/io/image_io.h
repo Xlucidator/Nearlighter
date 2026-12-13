@@ -34,6 +34,9 @@ Image loadImage(const std::filesystem::path& path,
 // Image Writing
 // ==================================================
 
+/** Map a linear channel to the same 8-bit display value for PPM and previews. */
+int encodeDisplayChannel(float linear_value, float inverse_gamma = 1.0f / 2.2f);
+
 /** PPM encoding and streaming options */
 struct PPMWriteOptions {
     float gamma = 2.2f;

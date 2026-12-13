@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SAMPLING = "path-mixture"
+DEFAULT_SAMPLING = "direct-mis"
 SAMPLING_PRESETS = ("path-scattering", "path-mixture", "direct-nee", "direct-mis")
 
 
@@ -433,15 +433,15 @@ def compiler_information(build_directory: Path) -> Dict[str, Optional[str]]:
 
 
 def find_executable(build_directory: Path, configuration: str) -> Path:
-    '''Nearlighter executable in single- or multi-config builds.'''
-    names = ("Nearlighter", "Nearlighter.exe")
+    '''Nearlighter CLI in single- or multi-config builds.'''
+    names = ("Nearlighter-CLI", "Nearlighter-CLI.exe")
     candidates = [build_directory / name for name in names]
     candidates.extend(build_directory / configuration / name for name in names)
     for candidate in candidates:
         if candidate.is_file():
             return candidate.resolve()
     raise EvaluationError(
-        f"Nearlighter executable was not found under '{build_directory}'"
+        f"Nearlighter-CLI executable was not found under '{build_directory}'"
     )
 
 

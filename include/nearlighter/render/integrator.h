@@ -80,10 +80,16 @@ public:
         RenderProgressCallback progress_callback) const override;
 
 private:
+    friend class RenderSession;
+
     using DirectionResponse = SampleableFunction<Vec3f, Vec3f, Color, std::optional<ScatteringSample>>;
     struct PreviousScatter;
 
     // ========== Path Integration ==========
+
+    /** Accumulate the same consecutive sample range at every pixel in one row. */
+    void renderRow(const RenderContext& context, Film& film, int y,
+                   std::uint32_t first_sample, int count, IntegratorCounters& counters) const;
 
     FilmSample trace(const Ray& camera_ray, const RenderContext& context,
                      Sampler& sampler, IntegratorCounters& counters) const;

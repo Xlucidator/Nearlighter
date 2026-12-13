@@ -69,7 +69,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--skip-build",
         action="store_true",
-        help="reuse the existing Nearlighter executable",
+        help="reuse the existing Nearlighter-CLI executable",
     )
     parser.add_argument(
         "--force",

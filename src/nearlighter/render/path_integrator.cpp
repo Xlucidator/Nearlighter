@@ -80,17 +80,7 @@ IntegrationResult PathIntegrator::render(
     const RenderSettings& settings = context.settings();
 
     for (int y = 0; y < settings.image_height; ++y) {
-        for (int x = 0; x < settings.image_width; ++x) {
-            for (int i = 0; i < settings.samples_per_pixel; ++i) {
-                Sampler sampler(derivePathSeed(
-                    settings.seed, static_cast<std::uint32_t>(x),
-                    static_cast<std::uint32_t>(y),
-                    static_cast<std::uint32_t>(i)));
-                const Ray ray = context.camera().generateRay(x, y, sampler);
-                ++result.counters.camera_rays;
-                film.addSample(x, y, trace(ray, context, sampler, result.counters));
-            }
-        }
+        renderRow(context, film, y, 0, settings.samples_per_pixel, result.counters);
 
         if (progress_callback) {
             const auto callback_start = Clock::now();
@@ -103,11 +93,22 @@ IntegrationResult PathIntegrator::render(
         }
     }
 
-    result.counters.sample_count =
-        static_cast<std::uint64_t>(settings.image_width) *
-        static_cast<std::uint64_t>(settings.image_height) *
-        static_cast<std::uint64_t>(settings.samples_per_pixel);
     return result;
+}
+
+void PathIntegrator::renderRow(const RenderContext& context, Film& film, int y,
+                               std::uint32_t first_sample, int count, IntegratorCounters& counters) const {
+    const RenderSettings& settings = context.settings();
+    for (int x = 0; x < settings.image_width; ++x) {
+        for (int i = 0; i < count; ++i) {
+            // Only the pixel and its absolute sample index identify a path within this render.
+            Sampler sampler(derivePathSeed(settings.seed, x, y, first_sample + i));
+            const Ray ray = context.camera().generateRay(x, y, sampler);
+            ++counters.camera_rays;
+            film.addSample(x, y, trace(ray, context, sampler, counters));
+        }
+    }
+    counters.sample_count += static_cast<std::uint64_t>(settings.image_width) * count;
 }
 
 FilmSample PathIntegrator::trace(const Ray& camera_ray, const RenderContext& context,

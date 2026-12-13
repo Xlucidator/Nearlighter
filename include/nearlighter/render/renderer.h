@@ -1,10 +1,14 @@
 #ifndef NEARLIGHTER_RENDER_RENDERER_H
 #define NEARLIGHTER_RENDER_RENDERER_H
 
+#include <nearlighter/render/camera.h>
 #include <nearlighter/render/integrator.h>
+#include <nearlighter/render/light_sampler.h>
 #include <nearlighter/render/render_settings.h>
 
 #include <chrono>
+#include <cstdint>
+#include <limits>
 
 class Scene;
 
@@ -42,6 +46,47 @@ struct RenderResult {
 };
 
 /**
+ * Progressive integration for a single immutable scene and configuration.
+ *
+ * The caller keeps the Scene alive and stationary. The session owns its Film.
+ * Read the Film and statistics only between calls on the rendering thread.
+ */
+class RenderSession {
+public:
+    RenderSession(const RenderSession&) = delete;
+    RenderSession& operator=(const RenderSession&) = delete;
+    RenderSession(RenderSession&&) noexcept = default;
+
+    /**
+     * Add one sample per pixel, stopping at the end of this pass or after max_rows.
+     * A partial pass resumes at the first unfinished row on the next call.
+     * The caller controls the stopping SPP independently of RenderSettings.
+     */
+    void renderPass(int max_rows = std::numeric_limits<int>::max());
+
+    /** Full-image SPP and the number of rows with one additional sample. */
+    std::uint64_t completedSPP() const;
+    int completedRows() const;
+
+    const Film& film() const { return film_; }
+    const RenderStats& stats() const { return stats_; }
+
+private:
+    friend class Renderer;
+
+    RenderSession(const Scene& scene, RenderSettings settings, Camera::Prepared camera,
+                  LightSampler lights, Film film, RenderStats stats);
+
+    const Scene& scene_;
+    RenderSettings settings_;
+    Camera::Prepared camera_;
+    LightSampler lights_;
+    PathIntegrator integrator_;
+    Film film_;
+    RenderStats stats_;
+};
+
+/**
  * Render Job Preparation and Dispatch
  *
  * Responsibilities:
@@ -54,6 +99,10 @@ public:
     explicit Renderer(RenderSettings settings = {});
 
     const RenderSettings& settings() const { return settings_; }
+
+    /** Prepare a progressive session borrowing an immutable Scene. */
+    RenderSession start(const Scene& scene) const;
+    RenderSession start(const Scene&&) const = delete;
 
     /**
      * Deterministic Integration into a Typed Film

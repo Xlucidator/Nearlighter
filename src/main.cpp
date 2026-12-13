@@ -1,3 +1,5 @@
+#include "app_options.h"
+
 #include <nearlighter/io/console_io.h>
 #include <nearlighter/io/image_io.h>
 #include <nearlighter/io/scene_loader.h>
@@ -31,7 +33,7 @@ struct CliOptions {
     std::optional<int> samples_per_pixel;
     std::optional<int> max_depth;
     std::optional<std::uint64_t> seed;
-    PathSamplingMode sampling = PathSamplingMode::PathMixture;
+    PathSamplingMode sampling = PathIntegratorOptions{}.sampling;
     int russian_roulette_start_depth = 0;
 
     // Output and reporting behavior.
@@ -45,32 +47,17 @@ struct CliOptions {
 // Command-line Processing
 // ==================================================
 
-/**
- * Resolves bundled scene filenames without changing explicit paths.
- *
- * Bare name: executable/assets/scenes/<name>.json.
- * Absolute or directory-qualified path: unchanged.
- */
-std::filesystem::path resolveScenePath(
-    const std::filesystem::path& scene_path,
-    const std::filesystem::path& executable_path) {
-    if (scene_path.is_absolute() || scene_path.has_parent_path()) {
-        return scene_path;
+PathSamplingMode parseSampling(const std::string& name) {
+    for (const auto& preset : app::sampling_presets) {
+        if (name == preset.name) return preset.mode;
     }
-
-    std::filesystem::path bundled_name = scene_path;
-    if (!bundled_name.has_extension()) {
-        bundled_name.replace_extension(".json");
-    }
-
-    const std::filesystem::path executable_directory =
-        std::filesystem::absolute(executable_path).parent_path();
-    return executable_directory / "assets" / "scenes" / bundled_name;
+    throw std::invalid_argument("--sampling must be path-scattering, path-mixture, direct-nee, or direct-mis");
 }
 
 /** Parses command-line options and prints library-generated help on failure */
 CliOptions parseCommandLine(int argc, char* argv[]) {
-    argparse::ArgumentParser program("Nearlighter", "0.1.0");
+    CliOptions options;
+    argparse::ArgumentParser program("Nearlighter-CLI", "0.1.0");
     program.add_description("CPU path tracer");
     program.add_argument("-s", "--scene")
         .help("load a bundled scene name or an explicit JSON path")
@@ -97,7 +84,7 @@ CliOptions parseCommandLine(int argc, char* argv[]) {
         .scan<'u', std::uint64_t>();
     program.add_argument("--sampling")
         .help("select path-scattering, path-mixture, direct-nee, or direct-mis")
-        .default_value(std::string("path-mixture"));
+        .default_value(std::string(app::samplingName(options.sampling)));
     program.add_argument("--rr-start-depth")
         .help("enable Russian roulette at this scattering depth; zero disables it")
         .default_value(0)
@@ -117,7 +104,6 @@ CliOptions parseCommandLine(int argc, char* argv[]) {
             std::string(error.what()) + "\n\n" + program.help().str());
     }
 
-    CliOptions options;
     options.scene_path = program.get<std::string>("--scene");
     options.output_path = program.get<std::string>("--output");
     options.image_width = program.present<int>("--width");
@@ -125,18 +111,7 @@ CliOptions parseCommandLine(int argc, char* argv[]) {
     options.samples_per_pixel = program.present<int>("--spp");
     options.max_depth = program.present<int>("--max-depth");
     options.seed = program.present<std::uint64_t>("--seed");
-    const std::string sampling = program.get<std::string>("--sampling");
-    if (sampling == "path-scattering") {
-        options.sampling = PathSamplingMode::PathScattering;
-    } else if (sampling == "path-mixture") {
-        options.sampling = PathSamplingMode::PathMixture;
-    } else if (sampling == "direct-nee") {
-        options.sampling = PathSamplingMode::DirectNEE;
-    } else if (sampling == "direct-mis") {
-        options.sampling = PathSamplingMode::DirectMIS;
-    } else {
-        throw std::invalid_argument("--sampling must be path-scattering, path-mixture, direct-nee, or direct-mis");
-    }
+    options.sampling = parseSampling(program.get<std::string>("--sampling"));
     options.russian_roulette_start_depth =
         program.get<int>("--rr-start-depth");
     options.show_progress = !program.get<bool>("--no-progress");
@@ -177,7 +152,7 @@ int main(int argc, char* argv[]) {
         using Clock = std::chrono::steady_clock;
         const auto scene_load_start = Clock::now();
         Scene scene = SceneLoader().load(
-            resolveScenePath(options.scene_path, argv[0]));
+            app::resolveScenePath(options.scene_path, argv[0]));
         const auto scene_load_time = Clock::now() - scene_load_start;
 
         /* ===== Effective render configuration ===== */
