@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr float kParallelTolerance = 1e-8f;
+constexpr float kParallelCosineTolerance = 1e-8f;
 
 std::shared_ptr<const MeshData> makeStandaloneData(
     const Point3f& p0, const Point3f& p1, const Point3f& p2) {
@@ -74,7 +74,7 @@ Triangle::Triangle(std::shared_ptr<const MeshData> data,
  *     t  = (E2 dot Q) / determinant.
  *
  * A hit requires:
- * - non-zero determinant: the ray is not parallel to the triangle plane;
+ * - the ray direction is outside the near-parallel angular tolerance;
  * - `b1 >= 0`, `b2 >= 0`, and `b1 + b2 <= 1`;
  * - `t` inside the accepted ray interval.
  *
@@ -93,7 +93,10 @@ bool Triangle::hit(const Ray& ray, Interval ray_t, ShapeHit& hit) const {
     /* ----- Moller-Trumbore Coordinates ----- */
     const Vec3f direction_cross_edge_2 = cross(ray.direction(), edge_2);
     const float determinant = dot(edge_1, direction_cross_edge_2);
-    if (std::fabs(determinant) < kParallelTolerance) return false;
+    // |det| = 2 * area * |D| * |cos(theta)|, with theta measured from the normal.
+    // Scale the tolerance so the inverse-transformed ray keeps its original t.
+    const float tolerance = kParallelCosineTolerance * (2.0f * area_) * ray.direction().length();
+    if (std::fabs(determinant) <= tolerance) return false;
 
     const float inverse_determinant = 1.0f / determinant;
     const Vec3f origin_offset = ray.origin() - p0;

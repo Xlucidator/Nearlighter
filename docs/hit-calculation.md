@@ -236,14 +236,23 @@ b_2=\frac{\vec d\cdot\vec q}{\det},
 t=\frac{\vec e_2\cdot\vec q}{\det}.
 $$
 
-实现按成本从低到高依次拒绝：
+设三角形面积为 $A$，$\theta$ 为射线与几何法线的夹角。由标量三重积可得
 
-1. $|\det|$ 过小：平行或近似平行。
+$$
+|\det| = |\vec d \cdot (\vec e_1 \times \vec e_2)|
+       = 2A\,\lVert\vec d\rVert\,|\cos\theta|.
+$$
+
+实例的逆变换保留射线参数 $t$，局部方向的长度会随缩放而改变。若给行列式设置固定的绝对下限，小三角形即使正对射线也可能漏交。[`Triangle::hit`](../src/nearlighter/shape/triangle.cpp) 使用构造时缓存的面积，把方向余弦容差 $\varepsilon=10^{-8}$ 换算到行列式的尺度，保持原射线方向和 $t$ 区间不变。
+
+实现依次检查以下四个拒绝条件。
+
+1. $|\det| \leq \varepsilon\,2A\,\lVert\vec d\rVert$，方向为零、平行或近似平行。
 2. $b_1$ 不在 $[0,1]$。
 3. $b_2<0$ 或 $b_1+b_2>1$。
 4. $t$ 不在当前 `ray_t`。
 
-当前算法简单、存储少，适合作为学习实现，但不是 watertight：极端细小三角形或共享边附近可能因两个三角形的浮点计算方向不同而出现裂缝。需要更高鲁棒性时，应优先评估 Woop、Benthin 和 Wald 的 watertight 算法，而不是仅调大 epsilon。
+相对阈值只处理平行判定。共享边附近仍可能因相邻三角形的浮点计算差异出现裂缝。需要更高鲁棒性时，可以评估 Woop、Benthin 和 Wald 的 watertight 算法。
 
 ### 属性插值
 

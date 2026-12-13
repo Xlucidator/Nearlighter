@@ -186,6 +186,38 @@ void testTriangle(nearlighter::test::Context& context) {
         "triangle sample should reach its surface");
 }
 
+void testTriangleScaleInvariance(nearlighter::test::Context& context) {
+    Sampler sampler(0);
+    // Both placements give the same two-unit triangle in world space.
+    for (const float scale : {1.0f, 1024.0f}) {
+        const float side = 2.0f / scale;
+        const auto face = std::make_shared<Triangle>(
+            Point3f(), Point3f(side, 0, 0), Point3f(0, side, 0));
+        const Primitive triangle(face, testMaterial(), Transform::scale(scale));
+        for (const float length : {1.0f, 10.0f}) {
+            const Ray ray(Point3f(0.5f, 0.5f, 2), Vec3f(0, 0, -length));
+            HitRecord record;
+            const bool hit = triangle.hit(ray, Interval(0, 3), record, sampler);
+            context.expectTrue(hit, "scaling a triangle or ray must preserve a normal hit");
+            if (hit) {
+                context.expectNear(record.t(), 2.0f / length, kTolerance,
+                                   "inverse transforms preserve the world ray parameter");
+                context.expectVecNear(record.surface().point, Point3f(0.5f, 0.5f, 0),
+                                      kTolerance, "the world hit point is independent of scale");
+            }
+        }
+    }
+
+    // Both rays would intersect inside the triangle at (1.25, 0.25, 0).
+    const Triangle triangle(Point3f(), Point3f(2, 0, 0), Point3f(0, 2, 0));
+    ShapeHit record;
+    for (const float length : {1.0f, 10.0f}) {
+        const Ray grazing(Point3f(0.25f, 0.25f, 1e-9f), length * Vec3f(1, 0, -1e-9f));
+        context.expectFalse(triangle.hit(grazing, Interval(0, 2), record),
+                            "rescaling a nearly parallel ray must preserve angular rejection");
+    }
+}
+
 void testBox(nearlighter::test::Context& context) {
     Sampler sampler(7);
     const Box box(Point3f(-1.0f, -2.0f, -3.0f),
@@ -434,6 +466,7 @@ int main() {
     testSphere(context);
     testQuad(context);
     testTriangle(context);
+    testTriangleScaleInvariance(context);
     testBox(context);
     testMesh(context);
     testInterval(context);
